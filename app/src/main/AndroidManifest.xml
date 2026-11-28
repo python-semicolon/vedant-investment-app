@@ -24,6 +24,8 @@
 
     <!-- Apps the policy and lead screens open: phone dialer, WhatsApp, email, browser -->
     <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
         <intent>
             <action android:name="android.intent.action.DIAL" />
         </intent>

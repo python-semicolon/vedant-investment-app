@@ -23,13 +23,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +75,8 @@ import com.vedantinvest.app.domain.iso
 import com.vedantinvest.app.domain.parseDay
 import com.vedantinvest.app.domain.telNumber
 import com.vedantinvest.app.domain.whatsappLink
+import com.vedantinvest.app.domain.whatsappNumber
+import com.vedantinvest.app.R
 import com.vedantinvest.app.ui.theme.Accent
 import com.vedantinvest.app.ui.theme.Danger
 import com.vedantinvest.app.ui.theme.Info
@@ -414,16 +418,78 @@ fun Context.shareText(text: String) {
     startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
 }
 
+private val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
+val WhatsAppGreen = Color(0xFF25D366)
+
+/**
+ * Opens WhatsApp (or WhatsApp Business) with the message typed in, ready to send. With a valid
+ * number it opens that chat; without one, WhatsApp asks who to send it to. If WhatsApp isn't
+ * installed the wa.me link opens in the browser. Returns false if nothing could be opened.
+ */
+fun Context.sendWhatsApp(phone: String?, message: String): Boolean {
+    val installed = WHATSAPP_PACKAGES.filter { pkg ->
+        runCatching { packageManager.getPackageInfo(pkg, 0) }.isSuccess
+    }
+    val number = whatsappNumber(phone)
+    fun intentFor(pkg: String?): Intent = if (number != null) {
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=$number&text=${Uri.encode(message)}"))
+    } else {
+        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
+    }.apply { pkg?.let(::setPackage) }
+
+    return try {
+        when {
+            installed.size == 1 -> startActivity(intentFor(installed.first()))
+            // Both WhatsApp and WhatsApp Business: let the user pick which one sends it
+            installed.size > 1 -> startActivity(
+                Intent.createChooser(intentFor(installed.first()), "Send with")
+                    .putExtra(Intent.EXTRA_INITIAL_INTENTS, installed.drop(1).map { intentFor(it) }.toTypedArray()),
+            )
+            number != null -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(whatsappLink(phone, message))))
+            else -> return false
+        }
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    }
+}
+
+/** WhatsApp's own mark, in its green */
+@Composable
+fun WhatsAppIcon(modifier: Modifier = Modifier, tint: Color = WhatsAppGreen) {
+    Icon(painterResource(R.drawable.ic_whatsapp), "WhatsApp", modifier = modifier, tint = tint)
+}
+
+/** A full-width "send on WhatsApp" button with the message ready to go */
+@Composable
+fun WhatsAppButton(label: String, phone: String?, message: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
+    Button(
+        onClick = {
+            if (!context.sendWhatsApp(phone, message)) {
+                scope.launch { snackbar.showSnackbar("WhatsApp isn't installed on this phone") }
+            }
+        },
+        colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen, contentColor = Color.White),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        WhatsAppIcon(Modifier.size(20.dp), tint = Color.White)
+        Text("  $label")
+    }
+}
+
 /** Call, WhatsApp and email buttons for a client or lead */
 @Composable
-fun ContactButtons(phone: String?, email: String?, message: String, subject: String) {
+fun ContactButtons(phone: String?, email: String?, message: String, subject: String, showWhatsApp: Boolean = true) {
     val context = LocalContext.current
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         telNumber(phone)?.let { number ->
             FilledTonalIconButton(onClick = { context.dial(number) }) { Icon(Icons.Outlined.Call, "Call") }
         }
-        whatsappLink(phone, message)?.let { link ->
-            FilledTonalIconButton(onClick = { context.open(link) }) { Icon(Icons.AutoMirrored.Outlined.Chat, "WhatsApp") }
+        if (showWhatsApp && whatsappNumber(phone) != null) {
+            FilledTonalIconButton(onClick = { context.sendWhatsApp(phone, message) }) { WhatsAppIcon(Modifier.size(22.dp)) }
         }
         if (!email.isNullOrBlank() && email.contains("@")) {
             FilledTonalIconButton(onClick = { context.email(email.trim(), subject, message) }) { Icon(Icons.Outlined.Email, "Email") }

@@ -61,6 +61,8 @@ import com.vedantinvest.app.ui.components.Loading
 import com.vedantinvest.app.ui.components.SectionCard
 import com.vedantinvest.app.ui.components.TextPromptDialog
 import com.vedantinvest.app.ui.components.Tone
+import com.vedantinvest.app.ui.components.WhatsAppButton
+import com.vedantinvest.app.domain.whatsappNumber
 import com.vedantinvest.app.ui.components.rememberRunner
 
 /**
@@ -146,7 +148,13 @@ private fun RenewalList(expiring: List<ExpiringPolicy>, all: List<Policy>, loadi
                         if (policy.isOthersPolicy) Badge("Others policy", Tone.Neutral)
                         item.newerPolicyExpiry?.let { Badge("Newer policy on file (to ${displayStoredDate(it)})", Tone.Success) }
                     }
-                    ContactButtons(policy.contactNo, policy.emailId, renewalMessage(policy.policyholderName, policy), "Your insurance renewal")
+                    val message = renewalMessage(policy.policyholderName, policy)
+                    WhatsAppButton(
+                        if (whatsappNumber(policy.contactNo) != null) "Send reminder on WhatsApp" else "WhatsApp reminder (pick contact)",
+                        policy.contactNo,
+                        message,
+                    )
+                    ContactButtons(policy.contactNo, policy.emailId, message, "Your insurance renewal", showWhatsApp = false)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { renewing = policy }, modifier = Modifier.weight(1f)) { Text("Renew") }
                         OutlinedButton(onClick = { lapsing = policy }, modifier = Modifier.weight(1f)) { Text("Mark lapsed") }

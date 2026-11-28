@@ -10,11 +10,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,15 +42,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.firebase.Timestamp
 import com.vedantinvest.app.data.FolderRepository
 import com.vedantinvest.app.data.FolderTarget
 import com.vedantinvest.app.data.Files
 import com.vedantinvest.app.data.LeadRepository
 import com.vedantinvest.app.data.PickedFile
 import com.vedantinvest.app.data.Policy
+import com.vedantinvest.app.data.PolicyExtraction
 import com.vedantinvest.app.data.PolicyRepository
+import com.vedantinvest.app.data.StoredDocument
+import com.vedantinvest.app.data.toMap
 import com.vedantinvest.app.domain.PRODUCT_TYPES
 import com.vedantinvest.app.domain.commissionFor
 import com.vedantinvest.app.domain.iso
@@ -62,6 +73,7 @@ import com.vedantinvest.app.ui.components.ErrorText
 import com.vedantinvest.app.ui.components.Field
 import com.vedantinvest.app.ui.components.LocalSnackbar
 import com.vedantinvest.app.ui.components.SectionCard
+import com.vedantinvest.app.ui.components.open
 import com.vedantinvest.app.ui.components.simpleOptions
 import kotlinx.coroutines.launch
 import java.net.URI
@@ -74,12 +86,18 @@ private val TEXT_FIELDS = listOf(
     "pdfLink", "pdfFileName", "fileId", "documentsFolderLink", "notes",
 )
 
+/** The website's limit for each extra document */
+private const val MAX_EXTRA_DOCUMENT_BYTES = 20L * 1024 * 1024
+
 private fun hostOf(url: String) = runCatching { URI(url.trim()).host.orEmpty() }.getOrDefault("")
+
+private fun PickedFile.isPdf() = mimeType == "application/pdf" || name.endsWith(".pdf", ignoreCase = true)
 
 /**
  * Add Policy, Edit Policy and Renew Policy in one form. A renewal starts from last year's term
  * (client, vehicle and contact carry over; dates move a year) and saving it marks that term
  * renewed. Opened from a won lead, the lead's details fill in and the lead records the policy.
+ * New policies and renewals can be filled in by AI from the policy PDF, as on the website.
  */
 @Composable
 fun PolicyFormScreen(
@@ -88,7 +106,6 @@ fun PolicyFormScreen(
     leadId: String?,
     onDone: (String) -> Unit,
     onBack: () -> Unit,
-    inMenu: Boolean,
     modifier: Modifier,
 ) {
     val app = LocalAppState.current
@@ -122,6 +139,15 @@ fun PolicyFormScreen(
     var errors by remember { mutableStateOf(mapOf<String, String>()) }
     var saving by remember { mutableStateOf(false) }
     var initialised by rememberSaveable { mutableStateOf(false) }
+
+    // Extra documents (the policy's documentsFolder): those already saved, and new ones to upload
+    var extraDocs by remember(editing?.id) { mutableStateOf(editing?.folderFiles.orEmpty()) }
+    var pickedExtras by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
+
+    // AI auto-fill
+    var aiBusyWith by remember { mutableStateOf<String?>(null) }
+    var aiResult by remember { mutableStateOf<String?>(null) }
+    var aiError by remember { mutableStateOf<String?>(null) }
 
     fun v(field: String) = values[field].orEmpty()
     fun set(field: String, value: String) {
@@ -186,14 +212,74 @@ fun PolicyFormScreen(
         }
     }
 
+    /** Reads the PDF with AI, fills the form and keeps the PDF as the policy document */
+    fun autoFill(file: PickedFile) {
+        if (!file.isPdf()) {
+            aiError = "AI auto-fill reads PDF files only."
+            return
+        }
+        aiBusyWith = file.name
+        aiResult = null
+        aiError = null
+        scope.launch {
+            try {
+                val found = PolicyExtraction.extract(context, file)
+                found.forEach { (field, value) ->
+                    // A name already there (renewal, won lead or typed in) is kept
+                    if (field == "policyholderName" && v(field).isNotBlank()) return@forEach
+                    set(field, value)
+                }
+                aiResult = if (found.isEmpty()) {
+                    "The AI couldn't find policy details in ${file.name}. Please fill the form in yourself."
+                } else {
+                    "AI filled ${found.size} ${if (found.size == 1) "field" else "fields"} from ${file.name}. Please check them before saving."
+                }
+            } catch (e: Exception) {
+                aiError = (e as? IllegalStateException)?.message ?: "AI auto-fill failed. Please fill the form in yourself."
+            } finally {
+                // Kept either way: it's saved as the policy document
+                pickedPdf = file
+                aiBusyWith = null
+            }
+        }
+    }
+
+    val aiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) autoFill(Files.describe(context, uri))
+    }
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) pickedPdf = Files.describe(context, uri)
+    }
+    val extrasPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        val picked = uris.map { Files.describe(context, it) }
+        val tooLarge = picked.filter { it.size > MAX_EXTRA_DOCUMENT_BYTES }
+        pickedExtras = pickedExtras + (picked - tooLarge.toSet())
+        if (tooLarge.isNotEmpty()) {
+            scope.launch { snackbar.showSnackbar("${tooLarge.joinToString { it.name }}: each document can be 20 MB at most") }
+        }
     }
 
     val title = when {
         editId != null -> "Edit policy"
         renewId != null -> "Renew policy"
         else -> "Add policy"
+    }
+
+    val extrasChanged = pickedExtras.isNotEmpty() || extraDocs.map { it.fileId } != editing?.folderFiles.orEmpty().map { it.fileId }
+
+    /** Uploads new extra documents and returns the policy's documentsFolder to save */
+    suspend fun documentsFolderFor(policyId: String, existing: Map<*, *>?): Map<String, Any?> {
+        val folder = (existing?.get("folderName") as? String)?.takeIf { it.isNotBlank() } ?: "documents_${System.currentTimeMillis()}"
+        val uploaded = pickedExtras.map { file ->
+            val saved = Files.uploadPolicyExtraDocument(context, file, policyId, folder)
+            StoredDocument(saved.fileName, saved.fileId, saved.downloadURL, saved.fileType, saved.fileSize, uploadedAt = java.util.Date())
+        }
+        val kept = existing.orEmpty().entries.associate { (k, v) -> k.toString() to v }
+        return kept + mapOf(
+            "folderName" to folder,
+            "files" to (extraDocs + uploaded).map { it.toMap() },
+            "uploadedAt" to Timestamp.now(),
+        )
     }
 
     fun validate(): Boolean {
@@ -228,6 +314,10 @@ fun PolicyFormScreen(
     }
 
     fun save() {
+        if (aiBusyWith != null) {
+            scope.launch { snackbar.showSnackbar("Please wait for the AI to finish reading the PDF") }
+            return
+        }
         if (saving || !validate()) {
             if (errors.isNotEmpty()) scope.launch { snackbar.showSnackbar("Please fix the errors in the form") }
             return
@@ -252,6 +342,10 @@ fun PolicyFormScreen(
                     if (oneTime != editing.isOneTimePolicy) changes["isOneTimePolicy"] = oneTime
                     if (othersPolicy != editing.isOthersPolicy) changes["isOthersPolicy"] = othersPolicy
                     if ("totalPremium" in changes) changes["premiumAmount"] = v("totalPremium").replace(",", "").toDoubleOrNull() ?: 0.0
+                    if (extrasChanged) {
+                        changes["documentsFolder"] = documentsFolderFor(editing.id, editing.data["documentsFolder"] as? Map<*, *>)
+                        pickedExtras = emptyList()
+                    }
                     if (changes.isNotEmpty()) PolicyRepository.update(editing, changes, user)
                     snackbar.showSnackbar(if (changes.isEmpty()) "No changes to save" else "Policy updated")
                     onDone(editing.id)
@@ -287,6 +381,12 @@ fun PolicyFormScreen(
                 val newId = PolicyRepository.add(data, user)
 
                 val problems = mutableListOf<String>()
+                if (pickedExtras.isNotEmpty()) {
+                    runCatching {
+                        PolicyRepository.update(Policy(newId, data), mapOf("documentsFolder" to documentsFolderFor(newId, null)), user)
+                        pickedExtras = emptyList()
+                    }.onFailure { problems += "the other documents could not be uploaded" }
+                }
                 if (wonLead != null && user != null) {
                     runCatching { LeadRepository.markConverted(wonLead, newId, user!!) }
                         .onFailure { problems += "${wonLead.name}'s lead could not be updated" }
@@ -315,12 +415,12 @@ fun PolicyFormScreen(
         }
     }
 
-    val body: @Composable (Modifier) -> Unit = { m ->
+    SubScreen(title, onBack, modifier) { padding ->
         if (editId != null && editing == null) {
-            EmptyState("Policy not found", "It may have been deleted or moved.", modifier = m)
+            EmptyState("Policy not found", "It may have been deleted or moved.", modifier = Modifier.padding(padding))
         } else {
             Column(
-                m.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+                Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (previousTerm != null) {
@@ -332,6 +432,29 @@ fun PolicyFormScreen(
                 if (errors.isNotEmpty()) ErrorText("Please fix the highlighted fields.")
 
                 if (isNew) {
+                    SectionCard(title = "Auto-fill with AI") {
+                        Text(
+                            if (previousTerm != null) "Pick the new year's policy PDF. AI fills in the new details and the PDF is saved as the policy document."
+                            else "Pick the policy PDF. AI fills in the details and the PDF is saved as the policy document.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val busyWith = aiBusyWith
+                        if (busyWith != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                                Text("AI is reading $busyWith… This usually takes 10–30 seconds.", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        } else {
+                            Button(onClick = { aiPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Outlined.AutoAwesome, null)
+                                Text("  Choose policy PDF")
+                            }
+                        }
+                        aiResult?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+                        ErrorText(aiError)
+                    }
+
                     SectionCard(title = "Client folder") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("none" to "No folder", "existing" to "Existing", "new" to "New folder").forEach { (mode, label) ->
@@ -402,6 +525,7 @@ fun PolicyFormScreen(
                 }
 
                 SectionCard(title = "Documents") {
+                    Text("Policy document", style = MaterialTheme.typography.titleSmall)
                     if (pickedPdf != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("To upload: ${pickedPdf!!.name}", modifier = Modifier.weight(1f))
@@ -415,6 +539,28 @@ fun PolicyFormScreen(
                         Text(if (v("pdfLink").isBlank() && pickedPdf == null) "  Upload policy PDF" else "  Replace policy PDF")
                     }
                     Field("Or policy PDF link (Google Drive)", v("pdfLink"), { set("pdfLink", it) }, keyboardType = KeyboardType.Uri, error = errors["pdfLink"])
+
+                    Text("Other documents", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                    if (extraDocs.isEmpty() && pickedExtras.isEmpty()) {
+                        Text("RC, previous policy, KYC, photos… add as many as you need.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    extraDocs.forEach { doc ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(doc.fileName.ifBlank { "Document" }, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = { context.open(doc.downloadURL) }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open ${doc.fileName}") }
+                            IconButton(onClick = { extraDocs = extraDocs - doc }) { Icon(Icons.Outlined.Close, "Remove ${doc.fileName}") }
+                        }
+                    }
+                    pickedExtras.forEach { file ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("To upload: ${file.name}", modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = { pickedExtras = pickedExtras - file }) { Icon(Icons.Outlined.Close, "Remove ${file.name}") }
+                        }
+                    }
+                    OutlinedButton(onClick = { extrasPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.AutoMirrored.Outlined.NoteAdd, null)
+                        Text("  Add documents")
+                    }
                     Field("Documents folder link (Google Drive)", v("documentsFolderLink"), { set("documentsFolderLink", it) }, keyboardType = KeyboardType.Uri, error = errors["documentsFolderLink"])
                 }
 
@@ -428,12 +574,6 @@ fun PolicyFormScreen(
                 PrimaryButton(if (editId != null) "Save changes" else "Save policy", saving) { save() }
             }
         }
-    }
-
-    if (inMenu) {
-        body(modifier)
-    } else {
-        SubScreen(title, onBack, modifier) { padding -> body(Modifier.padding(padding)) }
     }
 }
 

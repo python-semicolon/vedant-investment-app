@@ -1,5 +1,6 @@
 package com.vedantinvest.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -139,6 +140,8 @@ private fun MainShell(user: AppUser, state: AppState, snackbar: SnackbarHostStat
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val section = Section.entries.firstOrNull { it.route == route }
+    // Add Policy is reached from the menu but is a form: back arrow, no menu or bottom bar
+    val topLevel = section?.takeIf { it != Section.AddPolicy }
     val tasks by state.tasks.collectAsStateWithLifecycle()
     val unread = tasks.items.sumOf { unreadMessageCount(it, user.userId) }
 
@@ -153,7 +156,7 @@ private fun MainShell(user: AppUser, state: AppState, snackbar: SnackbarHostStat
 
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = section != null,
+        gesturesEnabled = topLevel != null,
         drawerContent = {
             ModalDrawerSheet {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
@@ -193,9 +196,9 @@ private fun MainShell(user: AppUser, state: AppState, snackbar: SnackbarHostStat
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                if (section != null) {
+                if (topLevel != null) {
                     TopAppBar(
-                        title = { Text(section.title) },
+                        title = { Text(topLevel.title) },
                         navigationIcon = {
                             IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Outlined.Menu, "Menu") }
                         },
@@ -203,11 +206,11 @@ private fun MainShell(user: AppUser, state: AppState, snackbar: SnackbarHostStat
                 }
             },
             bottomBar = {
-                if (section != null) {
+                if (topLevel != null) {
                     NavigationBar {
                         BOTTOM_SECTIONS.forEach { item ->
                             NavigationBarItem(
-                                selected = item == section,
+                                selected = item == topLevel,
                                 onClick = { go(item) },
                                 icon = {
                                     if (item == Section.Tasks && unread > 0) {
@@ -251,15 +254,22 @@ private fun AppNavHost(nav: NavHostController, user: AppUser, padding: PaddingVa
     NavHost(nav, startDestination = Section.Dashboard.route) {
         composable(Section.Dashboard.route) { DashboardScreen(nav, inner) }
         composable(Section.Policies.route) { PoliciesScreen(nav, inner) }
-        // Add Policy from the menu
+        // Add Policy from the menu: back (arrow or gesture) goes to Policies
         composable(Section.AddPolicy.route) {
+            val toPolicies: () -> Unit = {
+                nav.navigate(Section.Policies.route) {
+                    popUpTo(Section.Dashboard.route) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+            BackHandler(onBack = toPolicies)
             PolicyFormScreen(
                 editId = null,
                 renewId = null,
                 leadId = null,
                 onDone = { id -> nav.navigate(Routes.policy(id)) { popUpTo(Section.AddPolicy.route) { inclusive = true } } },
-                onBack = back,
-                inMenu = true,
+                onBack = toPolicies,
                 modifier = inner,
             )
         }
@@ -277,12 +287,11 @@ private fun AppNavHost(nav: NavHostController, user: AppUser, padding: PaddingVa
                 leadId = entry.arguments?.getString("lead"),
                 onDone = { id -> nav.navigate(Routes.policy(id)) { popUpTo(CREATE_POLICY_ROUTE) { inclusive = true } } },
                 onBack = back,
-                inMenu = false,
                 modifier = inner,
             )
         }
         composable("policy/edit/{id}") { entry ->
-            PolicyFormScreen(editId = entry.arguments?.getString("id"), renewId = null, leadId = null, onDone = { back() }, onBack = back, inMenu = false, modifier = inner)
+            PolicyFormScreen(editId = entry.arguments?.getString("id"), renewId = null, leadId = null, onDone = { back() }, onBack = back, modifier = inner)
         }
         composable("policy/view/{id}") { entry -> PolicyDetailScreen(entry.arguments?.getString("id").orEmpty(), nav, inner) }
         composable(Section.Leads.route) { LeadsScreen(nav, inner) }

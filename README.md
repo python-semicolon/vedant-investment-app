@@ -33,10 +33,10 @@ VEDANT_API_BASE_URL=https://your-live-website.example
 | Sign in | User ID or email and password. From 9 AM to 6 PM IST a 6-digit code is emailed and must be entered, the same as on the website. Forgot password sends a reset code. |
 | Dashboard | Policies and premium by period, renewals due, your open tasks, premium by line of business, top insurers, leads, follow-ups, quote-to-close time. |
 | Policies | Search and filter by line of business. Policy details with call / WhatsApp / email, documents, notes, client folder, renew, add a task, delete (moves to Restore). |
-| Add / Edit / Renew policy | All the policy fields, commission as % or ₹, PDF upload or Drive link, and the client folder (suggested from the client's name, or last year's folder for a renewal). A renewal marks last year's term renewed; a policy from a won lead is recorded on the lead. |
+| Add / Edit / Renew policy | AI auto-fill from the policy PDF (new policies and renewals, through the website's n8n workflow), all the policy fields, commission as % or ₹, PDF upload or Drive link, other documents (as many as needed, kept in the policy's documentsFolder like the website), and the client folder (suggested from the client's name, or last year's folder for a renewal). A renewal marks last year's term renewed; a policy from a won lead is recorded on the lead. |
 | CRM (leads) | Pipeline by stage, search, "assigned to me". Lead details: move stage, won / lost (with reason) / reopen, add their policy, follow-up tasks, log calls, WhatsApp, meetings and notes with the next follow-up date. Quote and close dates are saved automatically and can be corrected when editing. |
 | Tasks | Private tasks (yours, created by you, following, done, archived), with a Leads tab. Task details: complete / reopen, reassign, deadline, priority, participants and observers, Quotation given (time tracking until the task is completed), history, and chat with file attachments and unread counts. |
-| Reminders | Renewals due (30 days before expiry to 10 days after) with WhatsApp reminders, Renew (add the new policy or link one already added) and Mark as Lapsed; lead follow-ups; your tasks due. |
+| Reminders | Renewals due (30 days before expiry to 10 days after) with a Send reminder on WhatsApp button (opens WhatsApp or WhatsApp Business with the message typed in), Renew (add the new policy or link one already added) and Mark as Lapsed; lead follow-ups; your tasks due. |
 | Client Folders | Folders per client, add or move policies, upload client documents, rename, delete, and share a link with the client (or stop sharing). |
 | Claims | In progress, settled (amount and date, optionally with NCB 0), last year's claim, claim documents, remove a claim. |
 | Commission | By financial year and line of business. Staff fill in the net premium and commission; admins see amounts month by month and per line. Lapsed policies are included. |
@@ -50,7 +50,7 @@ VEDANT_API_BASE_URL=https://your-live-website.example
 
 These parts of the website aren't in the app yet:
 
-- AI auto-fill of a policy from its PDF, and adding several PDFs at once.
+- AI auto-fill of several PDFs in a row (the app reads one PDF at a time).
 - CSV export and the analytics PDF report.
 - The leads board's drag and drop. The app moves leads with stage buttons instead.
 - The Team performance table on Tasks.

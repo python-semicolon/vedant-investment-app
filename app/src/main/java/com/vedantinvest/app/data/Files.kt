@@ -65,6 +65,13 @@ object Files {
     suspend fun uploadPolicyDocument(context: Context, file: PickedFile, policyId: String? = null) =
         upload(context, file, if (policyId != null) "policies/$policyId" else "temp", viewMetadata(file))
 
+    /**
+     * Extra documents kept with a policy (its documentsFolder), in the folder the website uses:
+     * {policyId}/documents/{folderName}
+     */
+    suspend fun uploadPolicyExtraDocument(context: Context, file: PickedFile, policyId: String, folderName: String) =
+        upload(context, file, "policies/$policyId/documents/$folderName", viewMetadata(file))
+
     suspend fun uploadClaimDocument(context: Context, file: PickedFile, policyId: String) =
         upload(context, file, "claims/$policyId", downloadMetadata(file))
 
