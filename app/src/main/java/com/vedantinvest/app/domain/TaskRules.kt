@@ -1,0 +1,80 @@
+package com.vedantinvest.app.domain
+
+import com.vedantinvest.app.data.AppUser
+import com.vedantinvest.app.data.Task
+import java.time.LocalDate
+import java.util.Date
+
+// Ported from the website's src/services/taskService.ts helpers
+
+val TASK_STATUS_LABELS = mapOf("pending" to "Pending", "in_progress" to "In progress", "completed" to "Completed")
+val TASK_PRIORITY_LABELS = mapOf("high" to "High", "medium" to "Medium", "low" to "Low")
+val TASK_PRIORITIES = listOf("high", "medium", "low")
+
+/**
+ * Who can see a task: its creator, assignee, participants and observers; nobody else, admins
+ * included. Saved on the task as visibleTo, which the database rules check.
+ */
+fun taskVisibleTo(createdById: String, assigneeId: String, participantIds: List<String>, observerIds: List<String>): List<String> =
+    (listOf(createdById, assigneeId) + participantIds + observerIds).filter { it.isNotBlank() }.distinct()
+
+fun Task.visibleTo() = taskVisibleTo(createdById, assigneeId, participants.map { it.userId }, observers.map { it.userId })
+
+fun isTaskParticipant(task: Task, userId: String?) = userId != null && task.participants.any { it.userId == userId }
+fun isTaskObserver(task: Task, userId: String?) = userId != null && task.observers.any { it.userId == userId }
+fun isTaskMember(task: Task, userId: String?) = userId != null &&
+    (task.createdById == userId || task.assigneeId == userId || isTaskParticipant(task, userId) || isTaskObserver(task, userId))
+
+/** Chat messages a task member hasn't seen yet; archived tasks don't count */
+fun unreadMessageCount(task: Task, userId: String?): Int =
+    if (userId == null || task.archived || !isTaskMember(task, userId)) 0
+    else maxOf(0, task.messageCount - (task.readCounts[userId] ?: 0))
+
+/** Only the creator or an admin can complete or reopen a task */
+fun canCompleteTask(task: Task, user: AppUser?) = user != null && (user.isAdmin || task.createdById == user.userId)
+
+/** The creator and admins manage a task; the assignee can also change its members */
+fun canManageTask(task: Task, user: AppUser?) = user != null && (user.isAdmin || task.createdById == user.userId)
+fun canEditTaskMembers(task: Task, user: AppUser?) = canManageTask(task, user) || user?.userId == task.assigneeId
+
+fun isTaskOverdue(task: Task, now: Date = Date()) =
+    task.status != "completed" && !task.archived && task.deadline != null && task.deadline.before(now)
+
+private val PRIORITY_RANK = mapOf("high" to 0, "medium" to 1, "low" to 2)
+
+/** Open first; then overdue, then by deadline (none last), then priority, newest first */
+val taskOrder: Comparator<Task> = compareBy<Task> { if (it.status == "completed") 1 else 0 }
+    .thenBy { if (isTaskOverdue(it)) 0 else 1 }
+    .thenBy { it.deadline?.time ?: Long.MAX_VALUE }
+    .thenBy { PRIORITY_RANK[it.priority] ?: 1 }
+    .thenByDescending { it.createdAt.time }
+
+data class TaskQuoteTimes(val quoteToCloseDays: Long?, val openDays: Long?)
+
+/** A task's quotation is given with "Quotation given" and closes when the task is completed */
+fun taskQuoteTimes(task: Task, today: LocalDate): TaskQuoteTimes {
+    val quoted = task.quotedAt ?: return TaskQuoteTimes(null, null)
+    val closed = task.completedAt.takeIf { task.status == "completed" }
+    return if (closed != null) {
+        TaskQuoteTimes(maxOf(0, daysBetween(quoted.toLocalDate(), closed.toLocalDate())), null)
+    } else {
+        TaskQuoteTimes(null, maxOf(0, daysBetween(quoted.toLocalDate(), today)))
+    }
+}
+
+fun describeHistory(action: String, text: String?): String = when (action) {
+    "created" -> "created the task"
+    "started" -> "started work"
+    "completed" -> "completed the task"
+    "reopened" -> "reopened the task"
+    "reassigned" -> "reassigned it to ${text.orEmpty()}"
+    "commented" -> "commented"
+    "members_changed" -> text?.takeIf { it.isNotBlank() } ?: "changed the members"
+    "archived" -> "archived the task"
+    "unarchived" -> "restored the task from the archive"
+    "deadline_changed" -> if (text.isNullOrBlank()) "removed the deadline" else "changed the deadline to $text"
+    "priority_changed" -> "changed the priority to ${text.orEmpty()}"
+    "quoted" -> "marked the quotation given on ${text.orEmpty()}"
+    "unquoted" -> "cleared the quotation date"
+    else -> action
+}

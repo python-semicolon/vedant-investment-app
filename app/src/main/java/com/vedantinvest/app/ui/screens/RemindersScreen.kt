@@ -1,0 +1,240 @@
+package com.vedantinvest.app.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import com.vedantinvest.app.data.FolderRepository
+import com.vedantinvest.app.data.Policy
+import com.vedantinvest.app.data.PolicyRepository
+import com.vedantinvest.app.domain.ExpiringPolicy
+import com.vedantinvest.app.domain.collectFollowUps
+import com.vedantinvest.app.domain.displayStoredDate
+import com.vedantinvest.app.domain.expiringPolicies
+import com.vedantinvest.app.domain.isTaskOverdue
+import com.vedantinvest.app.domain.premium
+import com.vedantinvest.app.domain.renewalCandidates
+import com.vedantinvest.app.domain.renewalMessage
+import com.vedantinvest.app.domain.rupees
+import com.vedantinvest.app.domain.taskOrder
+import com.vedantinvest.app.domain.toLocalDate
+import com.vedantinvest.app.domain.today
+import com.vedantinvest.app.ui.LocalAppState
+import com.vedantinvest.app.ui.Routes
+import com.vedantinvest.app.ui.components.Badge
+import com.vedantinvest.app.ui.components.ContactButtons
+import com.vedantinvest.app.ui.components.EmptyState
+import com.vedantinvest.app.ui.components.ErrorText
+import com.vedantinvest.app.ui.components.Field
+import com.vedantinvest.app.ui.components.Loading
+import com.vedantinvest.app.ui.components.SectionCard
+import com.vedantinvest.app.ui.components.TextPromptDialog
+import com.vedantinvest.app.ui.components.Tone
+import com.vedantinvest.app.ui.components.rememberRunner
+
+/**
+ * What needs doing: policies due for renewal (30 days before expiry to 10 days after),
+ * lead follow-ups, and tasks that are due.
+ */
+@Composable
+fun RemindersScreen(nav: NavHostController, modifier: Modifier) {
+    val app = LocalAppState.current
+    val policies by app.policies.collectAsStateWithLifecycle()
+    val leads by app.leads.collectAsStateWithLifecycle()
+    val tasks by app.tasks.collectAsStateWithLifecycle()
+    val user by app.user.collectAsStateWithLifecycle()
+    val today = today()
+    val expiring = remember(policies.items) { expiringPolicies(policies.items, today) }
+    val followUps = remember(leads.items) { collectFollowUps(leads.items, today, daysAhead = 7) }
+    val dueTasks = tasks.items.filter { task ->
+        task.status != "completed" && !task.archived && task.deadline != null &&
+            (isTaskOverdue(task) || task.deadline.toLocalDate() <= today.plusDays(7)) &&
+            (task.assigneeId == user?.userId || task.participants.any { it.userId == user?.userId } || task.createdById == user?.userId)
+    }.sortedWith(taskOrder)
+    var tab by rememberSaveable { mutableStateOf(0) }
+
+    Column(modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = tab) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Renewals ${expiring.size}") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Follow-ups ${followUps.size}") })
+            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Tasks ${dueTasks.size}") })
+        }
+        when (tab) {
+            0 -> RenewalList(expiring, policies.items, policies.loading, policies.error, nav)
+            1 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (followUps.isEmpty()) item { EmptyState("No follow-ups due", "Leads with a follow-up overdue, today or in the next week show here.", Icons.Outlined.CalendarMonth) }
+                items(followUps, key = { it.lead.id }) { f -> LeadCard(f.lead, user?.displayName) { nav.navigate(Routes.lead(f.lead.id)) } }
+            }
+            else -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (dueTasks.isEmpty()) item { EmptyState("No tasks due", "Your tasks that are overdue or due in the next week show here.", Icons.Outlined.TaskAlt) }
+                items(dueTasks, key = { it.id }) { task -> TaskCard(task, user, onOpen = { nav.navigate(Routes.task(task.id)) }, onToggle = { nav.navigate(Routes.task(task.id)) }) }
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun RenewalList(expiring: List<ExpiringPolicy>, all: List<Policy>, loading: Boolean, error: String?, nav: NavHostController) {
+    val app = LocalAppState.current
+    val user by app.user.collectAsStateWithLifecycle()
+    val runner = rememberRunner()
+    var lapsing by remember { mutableStateOf<Policy?>(null) }
+    var renewing by remember { mutableStateOf<Policy?>(null) }
+
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { ErrorText(error) }
+        when {
+            loading -> item { Loading() }
+            expiring.isEmpty() -> item { EmptyState("No renewals due", "Policies show here from 30 days before expiry until 10 days after.", Icons.Outlined.NotificationsNone) }
+            else -> items(expiring, key = { it.policy.id }) { item ->
+                val policy = item.policy
+                SectionCard(onClick = { nav.navigate(Routes.policy(policy.id)) }) {
+                    Row {
+                        Column(Modifier.weight(1f)) {
+                            Text(policy.policyholderName, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                listOf(policy.productType, policy.insuranceCompany, policy.registrationNo).filter { it.isNotBlank() }.joinToString(" · "),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        Text(rupees(policy.premium()), fontWeight = FontWeight.SemiBold)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val days = item.daysRemaining
+                        Badge(
+                            when {
+                                days < 0 -> "Expired ${-days} ${if (days == -1L) "day" else "days"} ago"
+                                days == 0L -> "Expires today"
+                                else -> "Expires in $days ${if (days == 1L) "day" else "days"}"
+                            },
+                            if (days < 0) Tone.Danger else if (days <= 7) Tone.Warning else Tone.Info,
+                        )
+                        Badge(displayStoredDate(policy.expiryDate), Tone.Neutral)
+                        if (policy.isOthersPolicy) Badge("Others policy", Tone.Neutral)
+                        item.newerPolicyExpiry?.let { Badge("Newer policy on file (to ${displayStoredDate(it)})", Tone.Success) }
+                    }
+                    ContactButtons(policy.contactNo, policy.emailId, renewalMessage(policy.policyholderName, policy), "Your insurance renewal")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { renewing = policy }, modifier = Modifier.weight(1f)) { Text("Renew") }
+                        OutlinedButton(onClick = { lapsing = policy }, modifier = Modifier.weight(1f)) { Text("Mark lapsed") }
+                    }
+                    if (policy.isOthersPolicy) {
+                        TextButton(onClick = {
+                            runner.run("${policy.policyholderName} is now included in dashboard statistics") {
+                                PolicyRepository.update(policy, mapOf("isOthersPolicy" to false), user)
+                            }
+                        }) { Text("Include in business stats") }
+                    }
+                }
+            }
+        }
+    }
+
+    lapsing?.let { policy ->
+        TextPromptDialog(
+            title = "Mark as lapsed",
+            label = "Reason (optional)",
+            message = "${policy.policyholderName}'s policy moves to Lapsed, where it can be restored.",
+            confirmLabel = "Mark lapsed",
+            required = false,
+            onDismiss = { lapsing = null },
+            onConfirm = { reason ->
+                lapsing = null
+                runner.run("Policy for ${policy.policyholderName} marked as lapsed") { PolicyRepository.markLapsed(policy, reason, user) }
+            },
+        )
+    }
+    renewing?.let { previous ->
+        RenewDialog(previous, all, onDismiss = { renewing = null }, onAddNew = {
+            renewing = null
+            nav.navigate(Routes.renewPolicy(previous.id))
+        }) { renewal ->
+            renewing = null
+            runner.run("${previous.policyholderName} marked renewed with ${renewal.policyNumber.ifBlank { "the selected policy" }}") {
+                if (renewal.businessType != "Renewal" || renewal.renewedFromPolicyId != previous.id) {
+                    PolicyRepository.update(renewal, mapOf("businessType" to "Renewal", "renewedFromPolicyId" to previous.id), user)
+                }
+                // Recording the expiry hides only this term; the next one still gets a reminder
+                PolicyRepository.update(previous, mapOf("isRenewed" to true, "renewedForExpiry" to previous.expiryDate), user)
+                runCatching { FolderRepository.fileRenewal(previous.id, renewal.id) }
+            }
+        }
+    }
+}
+
+/** Renew Policy: add the new year's policy, or pick it from the policies already added */
+@Composable
+private fun RenewDialog(previous: Policy, all: List<Policy>, onDismiss: () -> Unit, onAddNew: () -> Unit, onLink: (Policy) -> Unit) {
+    val (suggested, others) = remember(previous.id, all) { renewalCandidates(previous, all) }
+    var filter by rememberSaveable { mutableStateOf("") }
+    var showOthers by rememberSaveable { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Renew ${previous.policyholderName}") },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onAddNew, modifier = Modifier.fillMaxWidth()) { Text("Add the new policy") }
+                Text("Or mark renewed with a policy already added:", style = MaterialTheme.typography.bodyMedium)
+                if (suggested.isEmpty()) Text("No likely matches found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                suggested.forEach { p -> CandidateRow(p) { onLink(p) } }
+                HorizontalDivider()
+                if (!showOthers) {
+                    TextButton(onClick = { showOthers = true }) { Text("Choose from all policies") }
+                } else {
+                    Field("Search", filter, { filter = it })
+                    others.filter { filter.isBlank() || it.policyholderName.contains(filter, true) || it.policyNumber.contains(filter, true) }
+                        .take(30).forEach { p -> CandidateRow(p) { onLink(p) } }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun CandidateRow(policy: Policy, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(policy.policyholderName, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "${policy.policyNumber} · to ${displayStoredDate(policy.expiryDate)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

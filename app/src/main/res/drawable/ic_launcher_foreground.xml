@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A shield with a tick: insurance, done properly -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,28 L76,36 L76,54 C76,67 66,77 54,81 C42,77 32,67 32,54 L32,36 Z" />
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M49.5,62.5 L41.5,54.5 L44.3,51.7 L49.5,56.9 L63.7,42.7 L66.5,45.5 Z" />
+</vector>
