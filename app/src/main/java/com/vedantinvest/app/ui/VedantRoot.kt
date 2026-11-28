@@ -226,12 +226,15 @@ private fun MainShell(user: AppUser, state: AppState, snackbar: SnackbarHostStat
     }
 }
 
+private const val CREATE_POLICY_ROUTE = "policy/create?renew={renew}&lead={lead}"
+private const val NEW_TASK_ROUTE = "task/new?policy={policy}&lead={lead}"
+
 /** Every screen and how to reach it */
 object Routes {
     fun policy(id: String) = "policy/view/$id"
     fun editPolicy(id: String) = "policy/edit/$id"
-    fun renewPolicy(id: String) = "policy/new?renew=$id"
-    fun policyFromLead(leadId: String) = "policy/new?lead=$leadId"
+    fun renewPolicy(id: String) = "policy/create?renew=$id"
+    fun policyFromLead(leadId: String) = "policy/create?lead=$leadId"
     fun lead(id: String) = "lead/view/$id"
     const val NEW_LEAD = "lead/new"
     fun editLead(id: String) = "lead/edit/$id"
@@ -248,8 +251,21 @@ private fun AppNavHost(nav: NavHostController, user: AppUser, padding: PaddingVa
     NavHost(nav, startDestination = Section.Dashboard.route) {
         composable(Section.Dashboard.route) { DashboardScreen(nav, inner) }
         composable(Section.Policies.route) { PoliciesScreen(nav, inner) }
+        // Add Policy from the menu
+        composable(Section.AddPolicy.route) {
+            PolicyFormScreen(
+                editId = null,
+                renewId = null,
+                leadId = null,
+                onDone = { id -> nav.navigate(Routes.policy(id)) { popUpTo(Section.AddPolicy.route) { inclusive = true } } },
+                onBack = back,
+                inMenu = true,
+                modifier = inner,
+            )
+        }
+        // A renewal (from Reminders or a policy) or a won lead's policy
         composable(
-            "policy/new?renew={renew}&lead={lead}",
+            CREATE_POLICY_ROUTE,
             arguments = listOf(
                 navArgument("renew") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("lead") { type = NavType.StringType; nullable = true; defaultValue = null },
@@ -259,9 +275,9 @@ private fun AppNavHost(nav: NavHostController, user: AppUser, padding: PaddingVa
                 editId = null,
                 renewId = entry.arguments?.getString("renew"),
                 leadId = entry.arguments?.getString("lead"),
-                onDone = { id -> nav.navigate(Routes.policy(id)) { popUpTo(Section.Policies.route) } },
+                onDone = { id -> nav.navigate(Routes.policy(id)) { popUpTo(CREATE_POLICY_ROUTE) { inclusive = true } } },
                 onBack = back,
-                inMenu = entry.arguments?.getString("renew") == null && entry.arguments?.getString("lead") == null,
+                inMenu = false,
                 modifier = inner,
             )
         }
@@ -275,7 +291,7 @@ private fun AppNavHost(nav: NavHostController, user: AppUser, padding: PaddingVa
         composable("lead/view/{id}") { entry -> LeadDetailScreen(entry.arguments?.getString("id").orEmpty(), nav, inner) }
         composable(Section.Tasks.route) { TasksScreen(nav, inner) }
         composable(
-            "task/new?policy={policy}&lead={lead}",
+            NEW_TASK_ROUTE,
             arguments = listOf(
                 navArgument("policy") { type = NavType.StringType; defaultValue = "" },
                 navArgument("lead") { type = NavType.StringType; defaultValue = "" },
@@ -284,7 +300,7 @@ private fun AppNavHost(nav: NavHostController, user: AppUser, padding: PaddingVa
             TaskFormScreen(
                 policyId = entry.arguments?.getString("policy").orEmpty().ifBlank { null },
                 leadId = entry.arguments?.getString("lead").orEmpty().ifBlank { null },
-                onDone = { id -> nav.navigate(Routes.task(id)) { popUpTo("task/new?policy={policy}&lead={lead}") { inclusive = true } } },
+                onDone = { id -> nav.navigate(Routes.task(id)) { popUpTo(NEW_TASK_ROUTE) { inclusive = true } } },
                 onBack = back,
                 modifier = inner,
             )
