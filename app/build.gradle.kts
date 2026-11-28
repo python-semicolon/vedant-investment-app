@@ -5,7 +5,7 @@ plugins {
 }
 
 val apiBaseUrl = (project.findProperty("VEDANT_API_BASE_URL") as String?)?.trimEnd('/')
-    ?: "https://vedant-investment.vercel.app"
+    ?: "https://vedant-investment-xi.vercel.app"
 
 android {
     namespace = "com.vedantinvest.app"
