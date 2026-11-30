@@ -1,0 +1,91 @@
+# Builds the app and publishes the APK as a GitHub Release, so it can be downloaded from
+#   https://github.com/python-semicolon/vedant-investment-app/releases/latest/download/vedant-invest-insure.apk
+#
+# Run it from the Actions tab (Publish APK > Run workflow), or push a tag such as v1.0.1.
+#
+# Signing: add these repository secrets (Settings > Secrets and variables > Actions) so every
+# release is signed with the same key and installs over the previous one:
+#   VEDANT_KEYSTORE_BASE64   the .jks keystore, base64-encoded
+#   VEDANT_KEYSTORE_PASSWORD, VEDANT_KEY_ALIAS, VEDANT_KEY_PASSWORD
+# Without them the APK is signed with a throwaway debug key: it installs, but the next
+# release won't install over it (the old app has to be uninstalled first).
+name: Publish APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version name, e.g. 1.0.1"
+        required: true
+        default: "1.0.0"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${{ inputs.version }}"
+          fi
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.VEDANT_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "VEDANT_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "SIGNED=release" >> "$GITHUB_ENV"
+          else
+            echo "SIGNED=debug" >> "$GITHUB_ENV"
+            echo "::warning::No signing secrets: publishing a debug-signed APK"
+          fi
+
+      - name: Build
+        env:
+          VEDANT_KEYSTORE_PASSWORD: ${{ secrets.VEDANT_KEYSTORE_PASSWORD }}
+          VEDANT_KEY_ALIAS: ${{ secrets.VEDANT_KEY_ALIAS }}
+          VEDANT_KEY_PASSWORD: ${{ secrets.VEDANT_KEY_PASSWORD }}
+          VEDANT_VERSION_CODE: ${{ github.run_number }}
+          VEDANT_VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          chmod +x gradlew
+          if [ "$SIGNED" = "release" ]; then
+            ./gradlew --no-daemon testDebugUnitTest assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk vedant-invest-insure.apk
+          else
+            ./gradlew --no-daemon testDebugUnitTest assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk vedant-invest-insure.apk
+          fi
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Vedant Invest & Insure ${{ steps.version.outputs.name }}
+          make_latest: "true"
+          files: vedant-invest-insure.apk
+          body: |
+            Android app for Vedant Invest & Insure, version ${{ steps.version.outputs.name }}.
+
+            Download **vedant-invest-insure.apk** below, open it on the phone and allow installing from this source when asked. Android 8.0 or newer.

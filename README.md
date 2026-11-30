@@ -75,6 +75,28 @@ app/src/test/                     Unit tests for the business rules
 
 The data layer writes records exactly as the website does, with the same fields, activity logs, task history and shared-folder updates. Keep the two in step: when a rule changes on the website (for example in `src/utils/*.ts`), change the matching file in `domain/`.
 
-## Release build
+## Download the app
 
-Create a signing key in Android Studio (Build → Generate Signed App Bundle / APK) and keep the keystore out of git (`.gitignore` already skips `*.jks` and `*.keystore`).
+The latest APK is always at:
+
+https://github.com/python-semicolon/vedant-investment-app/releases/latest/download/vedant-invest-insure.apk
+
+Open it on an Android phone (8.0 or newer) and allow installing from that source when asked. The link works for anyone only while this repository is public.
+
+## Publishing a new version
+
+The **Publish APK** workflow (`.github/workflows/release.yml`) builds the app on GitHub, runs the tests and publishes the APK as a release, which the link above always points to.
+
+- Run it from **Actions → Publish APK → Run workflow** and enter the version (for example `1.0.1`), or push a tag such as `v1.0.1`.
+- Each run gets a higher version code, so a new APK installs over the old one.
+
+Releases must all be signed with the same key, or phones refuse to update. Create the key once in Android Studio (**Build → Generate Signed App Bundle / APK → Create new**), keep the `.jks` file and passwords safe and out of git, then add four repository secrets under **Settings → Secrets and variables → Actions**:
+
+| Secret | Value |
+| --- | --- |
+| `VEDANT_KEYSTORE_BASE64` | The keystore file, base64-encoded (`base64 -w0 release.jks` on Linux, `certutil -encode` on Windows) |
+| `VEDANT_KEYSTORE_PASSWORD` | Keystore password |
+| `VEDANT_KEY_ALIAS` | Key alias |
+| `VEDANT_KEY_PASSWORD` | Key password |
+
+Without these secrets the workflow still publishes, but with a throwaway debug key. That APK installs, but the next one won't update it until the old app is uninstalled.
