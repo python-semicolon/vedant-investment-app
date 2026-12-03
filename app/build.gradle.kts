@@ -7,9 +7,12 @@ plugins {
 val apiBaseUrl = (project.findProperty("VEDANT_API_BASE_URL") as String?)?.trimEnd('/')
     ?: "https://vedant-investment-xi.vercel.app"
 
-// Release signing comes from environment variables (the GitHub release workflow sets them
-// from the repository's secrets), so the keystore and its passwords never go into git.
-val releaseKeystore = System.getenv("VEDANT_KEYSTORE_PATH")?.let { file(it) }?.takeIf { it.exists() }
+// Release builds are signed with the key kept in this repository (signing/vedant-release.jks),
+// so every new APK installs over the old one. The repository is public, so this key is not
+// secret. To use a private key instead, set VEDANT_KEYSTORE_PATH and the passwords below as
+// environment variables (the release workflow does this from repository secrets, if added).
+val customKeystore = System.getenv("VEDANT_KEYSTORE_PATH")?.let { file(it) }?.takeIf { it.exists() }
+val releaseKeystore = customKeystore ?: rootProject.file("signing/vedant-release.jks")
 
 android {
     namespace = "com.vedantinvest.app"
@@ -27,19 +30,17 @@ android {
     }
 
     signingConfigs {
-        if (releaseKeystore != null) {
-            create("release") {
-                storeFile = releaseKeystore
-                storePassword = System.getenv("VEDANT_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("VEDANT_KEY_ALIAS")
-                keyPassword = System.getenv("VEDANT_KEY_PASSWORD")
-            }
+        create("release") {
+            storeFile = releaseKeystore
+            storePassword = if (customKeystore != null) System.getenv("VEDANT_KEYSTORE_PASSWORD") else "vedantapp"
+            keyAlias = if (customKeystore != null) System.getenv("VEDANT_KEY_ALIAS") else "vedant"
+            keyPassword = if (customKeystore != null) System.getenv("VEDANT_KEY_PASSWORD") else "vedantapp"
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

@@ -3,12 +3,12 @@
 #
 # Run it from the Actions tab (Publish APK > Run workflow), or push a tag such as v1.0.1.
 #
-# Signing: add these repository secrets (Settings > Secrets and variables > Actions) so every
-# release is signed with the same key and installs over the previous one:
+# Signing: every release is signed with the key in signing/vedant-release.jks, so a new APK
+# installs over the old one. To use a private key instead, add these repository secrets
+# (Settings > Secrets and variables > Actions):
 #   VEDANT_KEYSTORE_BASE64   the .jks keystore, base64-encoded
 #   VEDANT_KEYSTORE_PASSWORD, VEDANT_KEY_ALIAS, VEDANT_KEY_PASSWORD
-# Without them the APK is signed with a throwaway debug key: it installs, but the next
-# release won't install over it (the old app has to be uninstalled first).
+# (Phones then need the app uninstalled once, as the key changes.)
 name: Publish APK
 
 on:
@@ -57,8 +57,7 @@ jobs:
             echo "VEDANT_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
             echo "SIGNED=release" >> "$GITHUB_ENV"
           else
-            echo "SIGNED=debug" >> "$GITHUB_ENV"
-            echo "::warning::No signing secrets: publishing a debug-signed APK"
+            echo "SIGNED=repo" >> "$GITHUB_ENV" # The key kept in signing/
           fi
 
       - name: Build
@@ -70,13 +69,8 @@ jobs:
           VEDANT_VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
           chmod +x gradlew
-          if [ "$SIGNED" = "release" ]; then
-            ./gradlew --no-daemon testDebugUnitTest assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk vedant-invest-insure.apk
-          else
-            ./gradlew --no-daemon testDebugUnitTest assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk vedant-invest-insure.apk
-          fi
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk vedant-invest-insure.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2

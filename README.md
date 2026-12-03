@@ -90,13 +90,6 @@ The **Publish APK** workflow (`.github/workflows/release.yml`) builds the app on
 - Run it from **Actions → Publish APK → Run workflow** and enter the version (for example `1.0.1`), or push a tag such as `v1.0.1`.
 - Each run gets a higher version code, so a new APK installs over the old one.
 
-Releases must all be signed with the same key, or phones refuse to update. Create the key once in Android Studio (**Build → Generate Signed App Bundle / APK → Create new**), keep the `.jks` file and passwords safe and out of git, then add four repository secrets under **Settings → Secrets and variables → Actions**:
+Every release is signed with the key kept in `signing/vedant-release.jks` (set up in `app/build.gradle.kts`), so a new APK installs over the old one without uninstalling. The repository is public, so this key isn't secret: only install the app from the link above.
 
-| Secret | Value |
-| --- | --- |
-| `VEDANT_KEYSTORE_BASE64` | The keystore file, base64-encoded (`base64 -w0 release.jks` on Linux, `certutil -encode` on Windows) |
-| `VEDANT_KEYSTORE_PASSWORD` | Keystore password |
-| `VEDANT_KEY_ALIAS` | Key alias |
-| `VEDANT_KEY_PASSWORD` | Key password |
-
-Without these secrets the workflow still publishes, but with a throwaway debug key. That APK installs, but the next one won't update it until the old app is uninstalled.
+To switch to a private key later, add four repository secrets under **Settings → Secrets and variables → Actions**: `VEDANT_KEYSTORE_BASE64` (the `.jks` file, base64-encoded), `VEDANT_KEYSTORE_PASSWORD`, `VEDANT_KEY_ALIAS` and `VEDANT_KEY_PASSWORD`. The workflow then uses that key instead. Phones need the app uninstalled once when the key changes.

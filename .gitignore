@@ -12,4 +12,6 @@
 # Firebase config from the console (optional, see README)
 google-services.json
 *.jks
+# The release key in signing/ is kept on purpose (see app/build.gradle.kts)
+!signing/vedant-release.jks
 *.keystore
