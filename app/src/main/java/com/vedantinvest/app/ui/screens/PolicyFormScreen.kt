@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +58,8 @@ import com.vedantinvest.app.data.PolicyRepository
 import com.vedantinvest.app.data.StoredDocument
 import com.vedantinvest.app.data.toMap
 import com.vedantinvest.app.domain.PRODUCT_TYPES
+import com.vedantinvest.app.domain.canonicalProductType
+import com.vedantinvest.app.ui.components.CollapsibleCard
 import com.vedantinvest.app.domain.commissionFor
 import com.vedantinvest.app.domain.iso
 import com.vedantinvest.app.domain.leadSourceOptions
@@ -415,7 +418,12 @@ fun PolicyFormScreen(
         }
     }
 
-    SubScreen(title, onBack, modifier) { padding ->
+    SubScreen(
+        title,
+        onBack,
+        modifier,
+        actions = { TextButton(onClick = { save() }, enabled = !saving) { Text(if (saving) "Saving…" else "Save") } },
+    ) { padding ->
         if (editId != null && editing == null) {
             EmptyState("Policy not found", "It may have been deleted or moved.", modifier = Modifier.padding(padding))
         } else {
@@ -429,6 +437,11 @@ fun PolicyFormScreen(
                 if (wonLead != null) {
                     Text("Adding the policy for won lead ${wonLead.name}.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Text(
+                    "Fill in the fields marked *. Everything else is optional and can be added later.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (errors.isNotEmpty()) ErrorText("Please fix the highlighted fields.")
 
                 if (isNew) {
@@ -489,7 +502,9 @@ fun PolicyFormScreen(
                     ToggleRow("Others policy (left out of business stats)", othersPolicy) { othersPolicy = it }
                 }
 
-                SectionCard(title = "Vehicle / risk") {
+                val isMotor = canonicalProductType(v("productType")) in setOf("TW", "FOUR WHEELER", "GCV", "PCV") ||
+                    listOf("registrationNo", "engineNo", "chasisNo", "hp", "idv", "ncbPercentage", "riskLocationAddress").any { v(it).isNotBlank() }
+                CollapsibleCard(title = "Vehicle / risk details", hint = "Registration, engine, IDV, NCB, address", startOpen = isMotor) {
                     Field("Registration no.", v("registrationNo"), { set("registrationNo", it.uppercase()) })
                     Field("Engine no.", v("engineNo"), { set("engineNo", it) })
                     Field("Chassis no.", v("chasisNo"), { set("chasisNo", it) })
@@ -564,7 +579,11 @@ fun PolicyFormScreen(
                     Field("Documents folder link (Google Drive)", v("documentsFolderLink"), { set("documentsFolderLink", it) }, keyboardType = KeyboardType.Uri, error = errors["documentsFolderLink"])
                 }
 
-                SectionCard(title = "Other") {
+                CollapsibleCard(
+                    title = "Other details",
+                    hint = "Remark, entry by, checked by${if (isNew) ", notes" else ""}",
+                    startOpen = listOf("remark", "checkedBy").any { v(it).isNotBlank() },
+                ) {
                     Field("Remark", v("remark"), { set("remark", it) }, singleLine = false)
                     Field("Entry by", v("entryBy"), { set("entryBy", it) })
                     Field("Checked by", v("checkedBy"), { set("checkedBy", it) })

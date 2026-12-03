@@ -37,6 +37,14 @@ fun canCompleteTask(task: Task, user: AppUser?) = user != null && (user.isAdmin 
 fun canManageTask(task: Task, user: AppUser?) = user != null && (user.isAdmin || task.createdById == user.userId)
 fun canEditTaskMembers(task: Task, user: AppUser?) = canManageTask(task, user) || user?.userId == task.assigneeId
 
+/** A recurring task shows up this many days before its date, as on the website */
+const val REPEAT_SHOWS_DAYS_BEFORE = 3
+
+/** A repeat more than 3 days away waits under "Upcoming repeats" so a long series doesn't fill the list */
+fun isUpcomingRepeat(task: Task, today: LocalDate = today()) =
+    task.recurrenceId != null && !task.archived && task.status != "completed" && task.deadline != null &&
+        daysBetween(today, task.deadline.toLocalDate()) > REPEAT_SHOWS_DAYS_BEFORE
+
 fun isTaskOverdue(task: Task, now: Date = Date()) =
     task.status != "completed" && !task.archived && task.deadline != null && task.deadline.before(now)
 

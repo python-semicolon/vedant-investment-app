@@ -1,6 +1,5 @@
 package com.vedantinvest.app.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -8,8 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
@@ -21,7 +18,6 @@ import androidx.compose.material.icons.outlined.EventBusy
 import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RestoreFromTrash
@@ -29,23 +25,17 @@ import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -75,6 +65,12 @@ import com.vedantinvest.app.ui.screens.ClientFolderScreen
 import com.vedantinvest.app.ui.screens.ClientFoldersScreen
 import com.vedantinvest.app.ui.screens.CommissionScreen
 import com.vedantinvest.app.ui.screens.DashboardScreen
+import com.vedantinvest.app.ui.screens.HomeScreen
+import com.vedantinvest.app.ui.components.ConfirmDialog
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.vedantinvest.app.ui.screens.LapsedScreen
 import com.vedantinvest.app.ui.screens.LeadDetailScreen
 import com.vedantinvest.app.ui.screens.LeadFormScreen
@@ -95,25 +91,36 @@ import kotlinx.coroutines.launch
 /** The shared lists and signed-in user, for every screen */
 val LocalAppState = staticCompositionLocalOf<AppState> { error("No app state") }
 
-/** Screens reached from the menu; others (details, forms) open from these */
-enum class Section(val route: String, val title: String, val icon: ImageVector, val adminOnly: Boolean = false) {
-    Dashboard("dashboard", "Dashboard", Icons.Outlined.Dashboard),
-    Policies("policies", "Policies", Icons.Outlined.Description),
-    AddPolicy("policy/new", "Add Policy", Icons.Outlined.AddCircleOutline),
-    Leads("leads", "CRM", Icons.Outlined.TrackChanges),
-    Tasks("tasks", "Tasks", Icons.Outlined.TaskAlt),
-    Reminders("reminders", "Reminders", Icons.Outlined.NotificationsActive),
-    ClientFolders("folders", "Client Folders", Icons.Outlined.FolderShared),
-    Claims("claims", "Claims", Icons.Outlined.HealthAndSafety),
-    Commission("commission", "Commission", Icons.Outlined.AccountBalanceWallet),
-    Renewals("renewals", "Renewal Tracker", Icons.Outlined.Repeat, adminOnly = true),
-    Lapsed("lapsed", "Lapsed", Icons.Outlined.EventBusy),
-    ActivityLog("activity", "Activity Log", Icons.Outlined.History),
-    Restore("restore", "Restore", Icons.Outlined.RestoreFromTrash),
-    Support("support", "Support", Icons.Outlined.SupportAgent),
+/**
+ * The app's sections. Each one is a big button on Home; the five most used are also in the
+ * bottom bar. Others open with a back arrow to Home.
+ */
+enum class Section(
+    val route: String,
+    val title: String,
+    val icon: ImageVector,
+    val hint: String,
+    val adminOnly: Boolean = false,
+) {
+    Home("home", "Home", Icons.Outlined.Home, "Start here"),
+    Policies("policies", "Policies", Icons.Outlined.Description, "Find any policy"),
+    AddPolicy("policy/new", "Add Policy", Icons.Outlined.AddCircleOutline, "Save a new policy"),
+    Tasks("tasks", "Tasks", Icons.Outlined.TaskAlt, "Work to do and chat"),
+    Reminders("reminders", "Reminders", Icons.Outlined.NotificationsActive, "Renewals due, follow-ups"),
+    Leads("leads", "Leads", Icons.Outlined.TrackChanges, "New customers"),
+    ClientFolders("folders", "Client Folders", Icons.Outlined.FolderShared, "Each client's policies"),
+    Claims("claims", "Claims", Icons.Outlined.HealthAndSafety, "Claims in progress, settled"),
+    Commission("commission", "Commission", Icons.Outlined.AccountBalanceWallet, "Fill in commission"),
+    Dashboard("dashboard", "Reports", Icons.Outlined.Dashboard, "Business numbers"),
+    Renewals("renewals", "Renewal Tracker", Icons.Outlined.Repeat, "Who renews, who lapses", adminOnly = true),
+    Lapsed("lapsed", "Lapsed", Icons.Outlined.EventBusy, "Policies not renewed"),
+    ActivityLog("activity", "Activity", Icons.Outlined.History, "Who changed what"),
+    Restore("restore", "Deleted Policies", Icons.Outlined.RestoreFromTrash, "Bring a policy back"),
+    Support("support", "Help", Icons.Outlined.SupportAgent, "How to, and contact"),
 }
 
-private val BOTTOM_SECTIONS = listOf(Section.Dashboard, Section.Policies, Section.Tasks, Section.Reminders)
+/** The bottom bar: the same five buttons on every main screen */
+private val BOTTOM_SECTIONS = listOf(Section.Home, Section.Policies, Section.AddPolicy, Section.Tasks, Section.Reminders)
 
 @Composable
 fun VedantRoot(state: AppState = viewModel()) {
@@ -135,97 +142,85 @@ fun VedantRoot(state: AppState = viewModel()) {
 @Composable
 private fun MainShell(user: AppUser, state: AppState, snackbar: SnackbarHostState) {
     val nav = rememberNavController()
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val section = Section.entries.firstOrNull { it.route == route }
-    // Add Policy is reached from the menu but is a form: back arrow, no menu or bottom bar
+    // Add Policy is a form: it has its own back arrow and no bars
     val topLevel = section?.takeIf { it != Section.AddPolicy }
+    val inBottomBar = topLevel in BOTTOM_SECTIONS
     val tasks by state.tasks.collectAsStateWithLifecycle()
     val unread = tasks.items.sumOf { unreadMessageCount(it, user.userId) }
+    var confirmSignOut by remember { mutableStateOf(false) }
 
-    fun go(target: Section) {
-        scope.launch { drawer.close() }
+    // Every section is one tap from Home, and back from a section goes to Home
+    val go: (Section) -> Unit = { target ->
         nav.navigate(target.route) {
-            popUpTo(Section.Dashboard.route) { saveState = true }
+            popUpTo(Section.Home.route) { saveState = true }
             launchSingleTop = true
             restoreState = true
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        gesturesEnabled = topLevel != null,
-        drawerContent = {
-            ModalDrawerSheet {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-                    Spacer(Modifier.height(20.dp))
-                    Text("Vedant Invest & Insure", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp))
-                    Text(
-                        "${user.displayName}${if (user.isAdmin) " · Admin" else ""}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Section.entries.filter { !it.adminOnly || user.isAdmin }.forEach { item ->
-                        NavigationDrawerItem(
-                            label = { Text(item.title) },
-                            icon = { Icon(item.icon, null) },
-                            badge = if (item == Section.Tasks && unread > 0) ({ Text("$unread") }) else null,
-                            selected = item == section,
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            if (topLevel != null) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            if (topLevel == Section.Home) "Vedant Invest & Insure" else topLevel.title,
+                            maxLines = 1,
+                        )
+                    },
+                    navigationIcon = {
+                        if (!inBottomBar) {
+                            IconButton(onClick = { go(Section.Home) }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to Home") }
+                        }
+                    },
+                    actions = {
+                        if (topLevel == Section.Home) {
+                            TextButton(onClick = { confirmSignOut = true }) {
+                                Icon(Icons.AutoMirrored.Outlined.Logout, null)
+                                Text("  Sign out")
+                            }
+                        }
+                    },
+                )
+            }
+        },
+        bottomBar = {
+            if (topLevel != null) {
+                NavigationBar {
+                    BOTTOM_SECTIONS.forEach { item ->
+                        NavigationBarItem(
+                            selected = item == topLevel,
                             onClick = { go(item) },
+                            icon = {
+                                if (item == Section.Tasks && unread > 0) {
+                                    BadgedBox(badge = { androidx.compose.material3.Badge { Text("$unread") } }) { Icon(item.icon, null) }
+                                } else Icon(item.icon, null)
+                            },
+                            label = { Text(if (item == Section.AddPolicy) "Add" else item.title, maxLines = 1) },
                         )
                     }
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    NavigationDrawerItem(
-                        label = { Text("Sign out") },
-                        icon = { Icon(Icons.AutoMirrored.Outlined.Logout, null) },
-                        selected = false,
-                        onClick = {
-                            scope.launch { drawer.close() }
-                            state.signOut()
-                        },
-                    )
-                    Spacer(Modifier.height(16.dp))
                 }
             }
         },
-    ) {
-        Scaffold(
-            snackbarHost = { SnackbarHost(snackbar) },
-            topBar = {
-                if (topLevel != null) {
-                    TopAppBar(
-                        title = { Text(topLevel.title) },
-                        navigationIcon = {
-                            IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Outlined.Menu, "Menu") }
-                        },
-                    )
-                }
+    ) { padding ->
+        AppNavHost(nav, user, padding, go)
+    }
+
+    if (confirmSignOut) {
+        ConfirmDialog(
+            title = "Sign out?",
+            message = "You're signed in as ${user.displayName}.",
+            confirmLabel = "Sign out",
+            onConfirm = {
+                confirmSignOut = false
+                state.signOut()
             },
-            bottomBar = {
-                if (topLevel != null) {
-                    NavigationBar {
-                        BOTTOM_SECTIONS.forEach { item ->
-                            NavigationBarItem(
-                                selected = item == topLevel,
-                                onClick = { go(item) },
-                                icon = {
-                                    if (item == Section.Tasks && unread > 0) {
-                                        BadgedBox(badge = { androidx.compose.material3.Badge { Text("$unread") } }) { Icon(item.icon, null) }
-                                    } else Icon(item.icon, null)
-                                },
-                                label = { Text(item.title) },
-                            )
-                        }
-                    }
-                }
-            },
-        ) { padding ->
-            AppNavHost(nav, user, padding)
-        }
+            onDismiss = { confirmSignOut = false },
+        )
     }
 }
 
@@ -248,22 +243,17 @@ object Routes {
 }
 
 @Composable
-private fun AppNavHost(nav: NavHostController, user: AppUser, padding: PaddingValues) {
+private fun AppNavHost(nav: NavHostController, user: AppUser, padding: PaddingValues, go: (Section) -> Unit) {
     val inner = Modifier.padding(padding)
     val back: () -> Unit = { nav.popBackStack() }
-    NavHost(nav, startDestination = Section.Dashboard.route) {
+    NavHost(nav, startDestination = Section.Home.route) {
+        composable(Section.Home.route) { HomeScreen(nav, user, go, inner) }
         composable(Section.Dashboard.route) { DashboardScreen(nav, inner) }
         composable(Section.Policies.route) { PoliciesScreen(nav, inner) }
-        // Add Policy from the menu: back (arrow or gesture) goes to Policies
+        // Add Policy (bottom bar, Home or Policies)
         composable(Section.AddPolicy.route) {
-            val toPolicies: () -> Unit = {
-                nav.navigate(Section.Policies.route) {
-                    popUpTo(Section.Dashboard.route) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            }
-            BackHandler(onBack = toPolicies)
+            // Back returns to where Add was tapped
+            val toPolicies: () -> Unit = { if (!nav.popBackStack()) go(Section.Home) }
             PolicyFormScreen(
                 editId = null,
                 renewId = null,

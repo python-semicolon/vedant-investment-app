@@ -481,18 +481,36 @@ fun WhatsAppButton(label: String, phone: String?, message: String, modifier: Mod
 }
 
 /** Call, WhatsApp and email buttons for a client or lead */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ContactButtons(phone: String?, email: String?, message: String, subject: String, showWhatsApp: Boolean = true) {
     val context = LocalContext.current
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        telNumber(phone)?.let { number ->
-            FilledTonalIconButton(onClick = { context.dial(number) }) { Icon(Icons.Outlined.Call, "Call") }
+    val number = telNumber(phone)
+    val hasWhatsApp = showWhatsApp && whatsappNumber(phone) != null
+    val hasEmail = !email.isNullOrBlank() && email.contains("@")
+    if (number == null && !hasWhatsApp && !hasEmail) return
+    // Labelled buttons, so it's clear what each one does
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (number != null) {
+            androidx.compose.material3.FilledTonalButton(onClick = { context.dial(number) }) {
+                Icon(Icons.Outlined.Call, null, Modifier.size(18.dp))
+                Text("  Call")
+            }
         }
-        if (showWhatsApp && whatsappNumber(phone) != null) {
-            FilledTonalIconButton(onClick = { context.sendWhatsApp(phone, message) }) { WhatsAppIcon(Modifier.size(22.dp)) }
+        if (hasWhatsApp) {
+            androidx.compose.material3.FilledTonalButton(onClick = { context.sendWhatsApp(phone, message) }) {
+                WhatsAppIcon(Modifier.size(18.dp))
+                Text("  WhatsApp")
+            }
         }
-        if (!email.isNullOrBlank() && email.contains("@")) {
-            FilledTonalIconButton(onClick = { context.email(email.trim(), subject, message) }) { Icon(Icons.Outlined.Email, "Email") }
+        if (hasEmail) {
+            androidx.compose.material3.FilledTonalButton(onClick = { context.email(email!!.trim(), subject, message) }) {
+                Icon(Icons.Outlined.Email, null, Modifier.size(18.dp))
+                Text("  Email")
+            }
         }
     }
 }
@@ -538,4 +556,24 @@ fun SpacerH(height: Int) = Spacer(Modifier.height(height.dp))
 @Composable
 fun FullScreenLoading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+}
+
+/**
+ * A card whose fields are hidden until opened, for optional details, so forms show only what
+ * most people need. [startOpen] opens it when it already has something filled in.
+ */
+@Composable
+fun CollapsibleCard(title: String, hint: String, startOpen: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable(title) { mutableStateOf(startOpen) }
+    SectionCard {
+        // Only the header opens and closes it, so tapping between fields doesn't
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 4.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (!open) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(if (open) "Hide ▲" else "Show ▼", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+        if (open) content()
+    }
 }

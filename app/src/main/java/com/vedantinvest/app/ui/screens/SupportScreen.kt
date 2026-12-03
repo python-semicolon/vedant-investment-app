@@ -22,11 +22,14 @@ import com.vedantinvest.app.ui.components.email
 import com.vedantinvest.app.ui.components.open
 
 private val FAQS = listOf(
-    "How do I add a new policy?" to "Open Add Policy from the menu, fill in the details (name and product type are required) and tap Save policy. Choose the client's folder at the top so it shows on their shared link.",
-    "How do I edit a policy?" to "Open the policy from Policies and tap the pencil at the top.",
+    "How do I get around the app?" to "Home shows what needs doing today and a big button for every part of the app. The bar at the bottom takes you to Home, Policies, Add (a new policy), Tasks and Reminders from anywhere. On other screens, the arrow at the top left goes back.",
+    "How do I add a new policy?" to "Tap Add at the bottom (or Add policy on Home). Pick the policy PDF to fill the form automatically, or type the details. Only the fields marked * are needed; tap Save at the top or bottom.",
+    "How do I find a policy?" to "Tap Policies at the bottom and type a name, policy number, vehicle number or phone number in the search box.",
+    "How do I call or WhatsApp a client?" to "Open the policy or lead and tap Call, WhatsApp or Email.",
+    "How do I renew or edit a policy?" to "Open the policy and tap Renew or Edit under \"What do you want to do?\".",
     "How do reminders work?" to "Reminders lists policies from 30 days before expiry until 10 days after. From there you can send a WhatsApp reminder, renew the policy, or mark it lapsed.",
-    "What happens when I mark a policy lapsed?" to "It moves to Lapsed with the reason you give, and counts as a lapse on the Renewal Tracker. It can be restored from Lapsed.",
-    "Who can see a task?" to "Only the person who created it, the person it's assigned to, and anyone added as a participant or observer.",
+    "What happens when I mark a policy lapsed?" to "It moves to Lapsed with the reason you give. It can be brought back from Lapsed.",
+    "Who can see a task?" to "Only the person who created it, the person it's assigned to, and anyone added as a participant or observer. Repeating tasks show up 3 days before their date.",
     "When is the sign-in code needed?" to "From 9 AM to 6 PM (IST) a 6-digit code is emailed after your password. At other times the password is enough.",
     "Why can't I see commission amounts?" to "Staff fill in the net premium and commission %, and only admins see the amounts.",
 )

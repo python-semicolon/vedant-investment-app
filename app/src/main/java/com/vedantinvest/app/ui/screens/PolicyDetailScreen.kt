@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -139,6 +140,22 @@ fun PolicyDetailScreen(id: String, nav: NavHostController, modifier: Modifier) {
                                 if (policy.hasClaimSettled) Badge("Claim settled", Tone.Success)
                             }
                             ContactButtons(policy.contactNo, policy.emailId, renewalMessage(policy.policyholderName, policy), "Your insurance renewal")
+                        }
+                    }
+                    // What can be done with the policy, in plain buttons
+                    item {
+                        SectionCard(title = "What do you want to do?") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ActionButton("Edit", Icons.Outlined.Edit, Modifier.weight(1f)) { nav.navigate(Routes.editPolicy(policy.id)) }
+                                ActionButton("Renew", Icons.Outlined.Repeat, Modifier.weight(1f)) { nav.navigate(Routes.renewPolicy(policy.id)) }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ActionButton("Add task", Icons.Outlined.AddTask, Modifier.weight(1f)) { nav.navigate(Routes.newTask(policyId = policy.id)) }
+                                ActionButton("Client folder", Icons.Outlined.Folder, Modifier.weight(1f)) { choosingFolder = true }
+                            }
+                            if (policy.documentUrl.isNotBlank()) {
+                                ActionButton("Open policy PDF", Icons.Outlined.OpenInNew, Modifier.fillMaxWidth()) { context.open(policy.documentUrl) }
+                            }
                         }
                     }
                     item {
@@ -326,5 +343,14 @@ fun PickRow(label: String, selected: Boolean, onClick: () -> Unit) {
         TextButton(onClick = onClick, modifier = Modifier.weight(1f)) {
             Text(label, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth())
         }
+    }
+}
+
+/** A big labelled button for a policy action */
+@Composable
+fun ActionButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = 52.dp)) {
+        Icon(icon, null, Modifier.size(20.dp))
+        Text("  $label", maxLines = 1)
     }
 }

@@ -80,7 +80,7 @@ fun RemindersScreen(nav: NavHostController, modifier: Modifier) {
     val expiring = remember(policies.items) { expiringPolicies(policies.items, today) }
     val followUps = remember(leads.items) { collectFollowUps(leads.items, today, daysAhead = 7) }
     val dueTasks = tasks.items.filter { task ->
-        task.status != "completed" && !task.archived && task.deadline != null &&
+        task.status != "completed" && !task.archived && task.deadline != null && !com.vedantinvest.app.domain.isUpcomingRepeat(task) &&
             (isTaskOverdue(task) || task.deadline.toLocalDate() <= today.plusDays(7)) &&
             (task.assigneeId == user?.userId || task.participants.any { it.userId == user?.userId } || task.createdById == user?.userId)
     }.sortedWith(taskOrder)

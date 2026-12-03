@@ -101,6 +101,10 @@ fun DocumentSnapshot.toTask(): Task {
             ?.mapNotNull { (k, v) -> (k as? String)?.let { key -> key to (v.asNumberOrNull()?.toInt() ?: 0) } }
             ?.toMap().orEmpty(),
         hasVisibleTo = d["visibleTo"] is List<*>,
+        recurrenceId = (d["recurrenceId"] as? String)?.takeIf { it.isNotBlank() },
+        recurrenceIndex = d["recurrenceIndex"].asNumberOrNull()?.toInt(),
+        recurrenceCount = d["recurrenceCount"].asNumberOrNull()?.toInt(),
+        recurrenceLabel = d["recurrenceLabel"] as? String,
     )
 }
 

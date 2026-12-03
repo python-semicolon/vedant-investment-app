@@ -48,6 +48,10 @@ import com.vedantinvest.app.domain.formatDays
 import com.vedantinvest.app.domain.isTaskObserver
 import com.vedantinvest.app.domain.isTaskOverdue
 import com.vedantinvest.app.domain.isTaskParticipant
+import com.vedantinvest.app.domain.isUpcomingRepeat
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.remember
 import com.vedantinvest.app.domain.taskOrder
 import com.vedantinvest.app.domain.taskQuoteTimes
 import com.vedantinvest.app.domain.today
@@ -63,7 +67,10 @@ import com.vedantinvest.app.ui.components.SectionCard
 import com.vedantinvest.app.ui.components.Tone
 import com.vedantinvest.app.ui.components.rememberRunner
 
-private enum class TaskView(val label: String) { Mine("Mine"), Created("Created by me"), Following("Following"), All("All"), Done("Done"), Archived("Archived") }
+private enum class TaskView(val label: String, val more: Boolean = false) {
+    Mine("My tasks"), Created("I created"), All("All open"), Done("Done"),
+    Following("Following", more = true), Upcoming("Upcoming repeats", more = true), Archived("Archived", more = true),
+}
 
 /**
  * Tasks and the CRM pipeline. Each person sees only the tasks they created, were given, or
@@ -71,14 +78,8 @@ private enum class TaskView(val label: String) { Mine("Mine"), Created("Created 
  */
 @Composable
 fun TasksScreen(nav: NavHostController, modifier: Modifier) {
-    var tab by rememberSaveable { mutableStateOf(0) }
-    Column(modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Tasks") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Leads") })
-        }
-        if (tab == 0) TaskList(nav) else LeadsScreen(nav, Modifier)
-    }
+    // Leads have their own button on Home and their own screen
+    Column(modifier.fillMaxSize()) { TaskList(nav) }
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -100,9 +101,12 @@ private fun TaskList(nav: NavHostController) {
             TaskView.All -> !task.archived && task.status != "completed"
             TaskView.Done -> !task.archived && task.status == "completed"
             TaskView.Archived -> task.archived
+            TaskView.Upcoming -> isUpcomingRepeat(task)
         }
+        // Repeats more than 3 days away wait under "Upcoming repeats"
+        val waiting = view != TaskView.Upcoming && isUpcomingRepeat(task)
         val q = query.trim().lowercase()
-        matchesView && (q.isEmpty() || listOfNotNull(task.title, task.description, task.assigneeName, task.relatedPolicyholderName, task.relatedLeadName)
+        matchesView && !waiting && (q.isEmpty() || listOfNotNull(task.title, task.description, task.assigneeName, task.relatedPolicyholderName, task.relatedLeadName)
             .any { it.lowercase().contains(q) })
     }.sortedWith(taskOrder)
 
@@ -111,7 +115,21 @@ private fun TaskList(nav: NavHostController) {
             item { SearchField(query, { query = it }, "Search tasks") }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TaskView.entries.forEach { v -> FilterChip(selected = v == view, onClick = { view = v }, label = { Text(v.label) }) }
+                    TaskView.entries.filterNot { it.more }.forEach { v -> FilterChip(selected = v == view, onClick = { view = v }, label = { Text(v.label) }) }
+                    // Less used lists, under More
+                    var more by remember { mutableStateOf(false) }
+                    Box {
+                        FilterChip(
+                            selected = view.more,
+                            onClick = { more = true },
+                            label = { Text(if (view.more) view.label else "More ▾") },
+                        )
+                        DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                            TaskView.entries.filter { it.more }.forEach { v ->
+                                DropdownMenuItem(text = { Text(v.label) }, onClick = { view = v; more = false })
+                            }
+                        }
+                    }
                 }
             }
             item { ErrorText(state.error) }
@@ -183,6 +201,7 @@ fun TaskCard(task: Task, user: AppUser?, onOpen: () -> Unit, onToggle: () -> Uni
             if (task.priority != "medium") Badge("${TASK_PRIORITY_LABELS[task.priority]} priority", if (task.priority == "high") Tone.Danger else Tone.Neutral)
             if (task.status == "pending") Badge(TASK_STATUS_LABELS[task.status].orEmpty(), Tone.Neutral)
             if (task.quotedAt != null) QuoteBadge(task)
+            if (task.recurrenceId != null) Badge("Repeats · ${task.recurrenceIndex ?: "?"}/${task.recurrenceCount ?: "?"}", Tone.Accent)
             if (unread > 0) Badge("$unread new ${if (unread == 1) "message" else "messages"}", Tone.Danger)
             task.relatedPolicyholderName?.let { Badge(it, Tone.Info) }
             task.relatedLeadName?.let { Badge("Lead: $it", Tone.Accent) }

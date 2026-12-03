@@ -195,6 +195,11 @@ data class Task(
     val messageCount: Int,
     val readCounts: Map<String, Int>,
     val hasVisibleTo: Boolean,
+    // A recurring task is saved as one task per date, linked by recurrenceId (set on the website)
+    val recurrenceId: String? = null,
+    val recurrenceIndex: Int? = null,
+    val recurrenceCount: Int? = null,
+    val recurrenceLabel: String? = null,
 )
 
 data class TaskAttachment(

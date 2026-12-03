@@ -138,10 +138,8 @@ fun LeadCard(lead: Lead, senderName: String?, onClick: () -> Unit) {
             if (lead.convertedPolicyId != null) Badge("Policy added", Tone.Success)
             lead.lostReason?.takeIf { lead.stage == "lost" }?.let { Badge(it, Tone.Neutral) }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(lead.assignedTo?.name ?: "Unassigned", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            ContactButtons(lead.phone, lead.email, leadMessage(lead, senderName), "Your insurance enquiry")
-        }
+        Text("Handled by ${lead.assignedTo?.name ?: "nobody yet"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ContactButtons(lead.phone, lead.email, leadMessage(lead, senderName), "Your insurance enquiry")
     }
 }
 

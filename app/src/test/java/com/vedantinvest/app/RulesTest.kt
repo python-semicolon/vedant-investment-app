@@ -140,4 +140,19 @@ class RulesTest {
         assertEquals("919876543210", whatsappNumber("09876543210"))
         assertNull(whatsappNumber("12345"))
     }
+
+    private fun repeatTask(deadline: LocalDate, status: String = "in_progress") = com.vedantinvest.app.data.Task(
+        id = "t", title = "Google reviews", description = null, status = status, priority = "medium", assigneeId = "a", assigneeName = "A",
+        participants = emptyList(), observers = emptyList(), createdById = "a", createdByName = "A", deadline = deadline.toDate(),
+        relatedPolicyId = null, relatedPolicyholderName = null, relatedPolicyNumber = null, relatedLeadId = null, relatedLeadName = null,
+        createdAt = day(1).toDate(), updatedAt = day(1).toDate(), completedAt = null, archived = false, quotedAt = null,
+        history = emptyList(), messageCount = 0, readCounts = emptyMap(), hasVisibleTo = true, recurrenceId = "r1",
+    )
+
+    @Test fun repeatsShowThreeDaysBeforeTheirDate() {
+        val today = day(2)
+        assertTrue(com.vedantinvest.app.domain.isUpcomingRepeat(repeatTask(day(6)), today))
+        assertEquals(false, com.vedantinvest.app.domain.isUpcomingRepeat(repeatTask(day(5)), today))
+        assertEquals(false, com.vedantinvest.app.domain.isUpcomingRepeat(repeatTask(day(9), status = "completed"), today))
+    }
 }
