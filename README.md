@@ -90,6 +90,10 @@ The **Publish APK** workflow (`.github/workflows/release.yml`) builds the app on
 - Run it from **Actions → Publish APK → Run workflow** and enter the version (for example `1.0.1`), or push a tag such as `v1.0.1`.
 - Each run gets a higher version code, so a new APK installs over the old one.
 
-Every release is signed with the key kept in `signing/vedant-release.jks` (set up in `app/build.gradle.kts`), so a new APK installs over the old one without uninstalling. The repository is public, so this key isn't secret: only install the app from the link above.
+### Signing key
 
-To switch to a private key later, add four repository secrets under **Settings → Secrets and variables → Actions**: `VEDANT_KEYSTORE_BASE64` (the `.jks` file, base64-encoded), `VEDANT_KEYSTORE_PASSWORD`, `VEDANT_KEY_ALIAS` and `VEDANT_KEY_PASSWORD`. The workflow then uses that key instead. Phones need the app uninstalled once when the key changes.
+Releases are signed with a private key that is **never** kept in this repository. The workflow reads it from four repository secrets under **Settings → Secrets and variables → Actions**: `VEDANT_KEYSTORE_BASE64` (the `.jks` file, base64-encoded), `VEDANT_KEYSTORE_PASSWORD`, `VEDANT_KEY_ALIAS` and `VEDANT_KEY_PASSWORD`. Without them it stops instead of publishing.
+
+To build a signed release on your own PC, put a `keystore.properties` file (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in `~/.vedant-signing/`, or point `VEDANT_SIGNING_PROPERTIES` at one. Keep the key and its password backed up somewhere safe: every future release must be signed with the same key, or the new APK won't install over the old one.
+
+The key used before December 2026 was public (it was committed here) and must not be used again. Phones that installed an APK signed with it need the app uninstalled once before installing a newer release.

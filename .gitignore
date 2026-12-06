@@ -11,7 +11,8 @@
 .kotlin/
 # Firebase config from the console (optional, see README)
 google-services.json
+# Signing keys and their passwords never go in the repository (see app/build.gradle.kts)
 *.jks
-# The release key in signing/ is kept on purpose (see app/build.gradle.kts)
-!signing/vedant-release.jks
 *.keystore
+*.p12
+keystore.properties

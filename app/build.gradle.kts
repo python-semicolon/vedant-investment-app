@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,14 +7,34 @@ plugins {
 }
 
 val apiBaseUrl = (project.findProperty("VEDANT_API_BASE_URL") as String?)?.trimEnd('/')
-    ?: "https://vedant-investment-xi.vercel.app"
+    ?: "https://vedant-investment.vercel.app"
 
-// Release builds are signed with the key kept in this repository (signing/vedant-release.jks),
-// so every new APK installs over the old one. The repository is public, so this key is not
-// secret. To use a private key instead, set VEDANT_KEYSTORE_PATH and the passwords below as
-// environment variables (the release workflow does this from repository secrets, if added).
-val customKeystore = System.getenv("VEDANT_KEYSTORE_PATH")?.let { file(it) }?.takeIf { it.exists() }
-val releaseKeystore = customKeystore ?: rootProject.file("signing/vedant-release.jks")
+// The release signing key is private and never kept in this repository. It comes from:
+//   - environment variables (the release workflow sets them from repository secrets):
+//     VEDANT_KEYSTORE_PATH, VEDANT_KEYSTORE_PASSWORD, VEDANT_KEY_ALIAS, VEDANT_KEY_PASSWORD
+//   - or, on a developer's PC, a keystore.properties file outside the repository
+//     (storeFile, storePassword, keyAlias, keyPassword), by default
+//     ~/.vedant-signing/keystore.properties, or the path in VEDANT_SIGNING_PROPERTIES.
+// Without either, release builds are left unsigned; debug builds are unaffected.
+data class ReleaseKey(val file: File, val storePassword: String, val alias: String, val keyPassword: String)
+
+val releaseKey: ReleaseKey? = run {
+    val envFile = System.getenv("VEDANT_KEYSTORE_PATH")?.let { file(it) }?.takeIf { it.exists() }
+    if (envFile != null) {
+        return@run ReleaseKey(
+            envFile,
+            System.getenv("VEDANT_KEYSTORE_PASSWORD").orEmpty(),
+            System.getenv("VEDANT_KEY_ALIAS").orEmpty(),
+            System.getenv("VEDANT_KEY_PASSWORD").orEmpty(),
+        )
+    }
+    val propsFile = (System.getenv("VEDANT_SIGNING_PROPERTIES") ?: "${System.getProperty("user.home")}/.vedant-signing/keystore.properties")
+        .let { File(it) }.takeIf { it.exists() } ?: return@run null
+    val props = Properties()
+    propsFile.inputStream().use { props.load(it) }
+    val keystore = props.getProperty("storeFile")?.let { File(it) }?.takeIf { it.exists() } ?: return@run null
+    ReleaseKey(keystore, props.getProperty("storePassword").orEmpty(), props.getProperty("keyAlias").orEmpty(), props.getProperty("keyPassword").orEmpty())
+}
 
 android {
     namespace = "com.vedantinvest.app"
@@ -30,17 +52,19 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = releaseKeystore
-            storePassword = if (customKeystore != null) System.getenv("VEDANT_KEYSTORE_PASSWORD") else "vedantapp"
-            keyAlias = if (customKeystore != null) System.getenv("VEDANT_KEY_ALIAS") else "vedant"
-            keyPassword = if (customKeystore != null) System.getenv("VEDANT_KEY_PASSWORD") else "vedantapp"
+        releaseKey?.let { key ->
+            create("release") {
+                storeFile = key.file
+                storePassword = key.storePassword
+                keyAlias = key.alias
+                keyPassword = key.keyPassword
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
