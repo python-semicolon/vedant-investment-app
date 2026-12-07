@@ -14,7 +14,14 @@ import com.vedantinvest.app.data.PolicyRepository
 import com.vedantinvest.app.data.Task
 import com.vedantinvest.app.data.TaskRepository
 import com.vedantinvest.app.data.UserRepository
+import com.vedantinvest.app.domain.isUpcomingRepeat
+import com.vedantinvest.app.domain.today
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +44,13 @@ class AppState : ViewModel() {
 
     val policies = MutableStateFlow(Live<Policy>())
     val leads = MutableStateFlow(Live<Lead>())
+    /**
+     * The tasks to show everywhere: recurring tasks more than 3 days away are left out (each
+     * appears 3 days before its date), as on the website's useTasks. [allTasks] has them too,
+     * for "Upcoming repeats" and for opening any task.
+     */
     val tasks = MutableStateFlow(Live<Task>())
+    val allTasks = MutableStateFlow(Live<Task>())
     val folders = MutableStateFlow(Live<ClientFolder>())
     val lapsed = MutableStateFlow(Live<LapsedPolicy>())
     val members = MutableStateFlow<List<AppUser>>(emptyList())
@@ -68,7 +81,13 @@ class AppState : ViewModel() {
         _user.value = user
         follow(PolicyRepository.listen(), policies, "policies")
         follow(LeadRepository.listen(), leads, "leads")
-        follow(TaskRepository.listen(user.userId), tasks, "tasks")
+        follow(TaskRepository.listen(user.userId), allTasks, "tasks")
+        tasks.value = Live()
+        jobs += viewModelScope.launch {
+            // Re-checked as the day changes, so a repeat appears on its day without a restart
+            combine(allTasks, currentDay()) { live, day -> live.copy(items = live.items.filterNot { isUpcomingRepeat(it, day) }) }
+                .collect { tasks.value = it }
+        }
         follow(FolderRepository.listen(), folders, "client folders")
         follow(PolicyRepository.listenLapsed(), lapsed, "lapsed policies")
         jobs += viewModelScope.launch { members.value = runCatching { UserRepository.activeUsers() }.getOrDefault(emptyList()) }
@@ -82,10 +101,19 @@ class AppState : ViewModel() {
         policies.value = Live()
         leads.value = Live()
         tasks.value = Live()
+        allTasks.value = Live()
         folders.value = Live()
         lapsed.value = Live()
         members.value = emptyList()
     }
+
+    /** Today's date, checked every few minutes */
+    private fun currentDay(): Flow<LocalDate> = flow {
+        while (true) {
+            emit(today())
+            delay(5 * 60 * 1000L)
+        }
+    }.distinctUntilChanged()
 
     private fun stop() {
         jobs.forEach { it.cancel() }

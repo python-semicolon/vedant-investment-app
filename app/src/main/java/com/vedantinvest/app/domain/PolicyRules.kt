@@ -7,7 +7,10 @@ import java.time.LocalDate
 // Ported from the website: src/utils/policyUtils.ts, reminders.ts and renewals.ts
 
 /** Product types offered on Add Policy, Edit Policy and the leads pipeline */
-val PRODUCT_TYPES = listOf("TW", "FOUR WHEELER", "MISC", "GCV", "PCV", "HEALTH", "FIRE", "LIABILITY", "MARINE", "GHI", "GPA", "WC", "LIFE")
+val PRODUCT_TYPES = listOf("TW", "FOUR WHEELER", "TRAVEL", "GCV", "PCV", "HEALTH", "FIRE", "LIABILITY", "MARINE", "GHI", "GPA", "WC", "LIFE", "EVENT", "SURETY BOND")
+
+/** Product type choices for a picker: the code that's saved, shown by its full name */
+val PRODUCT_TYPE_OPTIONS: List<Pair<String, String>> get() = PRODUCT_TYPES.map { it to displayProductType(it) }
 
 /** How a client came to us; others typed in are kept too */
 val LEAD_SOURCES = listOf("Vedant", "Bapu", "Google", "Website", "LinkedIn", "App", "Reference")
@@ -21,12 +24,45 @@ fun leadSourceOptions(saved: List<String?>): List<String> {
     return LEAD_SOURCES + extra
 }
 
-private val PRODUCT_TYPE_ALIASES = mapOf("PERSONAL ACCIDENT" to "PA", "MISD" to "MISC")
+// Spelling variants of the same product type stored in the data (the website's PRODUCT_TYPE_ALIASES).
+// MISC was renamed TRAVEL; policies saved before keep MISC (or the MISD typo).
+private val PRODUCT_TYPE_ALIASES = mapOf(
+    "PERSONAL ACCIDENT" to "PA",
+    "MISC" to "TRAVEL",
+    "MISD" to "TRAVEL",
+    "EVENT INSURANCE" to "EVENT",
+    "SURETY BONDS" to "SURETY BOND",
+    "SURETY" to "SURETY BOND",
+)
 
 fun canonicalProductType(productType: String?): String {
     val upper = productType.orEmpty().trim().replace(Regex("\\s+"), " ").uppercase()
     return PRODUCT_TYPE_ALIASES[upper] ?: upper
 }
+
+/** Full names for the product type codes saved on policies and leads */
+private val PRODUCT_TYPE_NAMES = mapOf(
+    "TW" to "Two Wheeler",
+    "FOUR WHEELER" to "Four Wheeler",
+    "TRAVEL" to "Travel",
+    "GCV" to "Goods Carrying Vehicle",
+    "PCV" to "Passenger Carrying Vehicle",
+    "HEALTH" to "Health",
+    "FIRE" to "Fire",
+    "LIABILITY" to "Liability",
+    "MARINE" to "Marine",
+    "GHI" to "Group Health Insurance",
+    "GPA" to "Group Personal Accident",
+    "WC" to "Workmen's Compensation",
+    "LIFE" to "Life",
+    "PA" to "Personal Accident",
+    "EVENT" to "Event Insurance",
+    "SURETY BOND" to "Surety Bonds",
+)
+
+/** The product type to show: its full name (TW shows as Two Wheeler, MISC as Travel), else as saved */
+fun displayProductType(productType: String?): String =
+    PRODUCT_TYPE_NAMES[canonicalProductType(productType)] ?: productType.orEmpty().trim()
 
 /** The premium paid: total premium when set, else the premium amount */
 fun Policy.premium(): Double {
@@ -209,6 +245,6 @@ fun buildClientRenewals(policies: List<Policy>, lapsed: List<LapsedPolicy>, toda
 fun Policy.matches(query: String): Boolean {
     val q = query.trim().lowercase()
     if (q.isEmpty()) return true
-    return listOf(policyholderName, policyNumber, insuranceCompany, productType, registrationNo, contactNo, emailId, referenceFromName, remark)
+    return listOf(policyholderName, policyNumber, insuranceCompany, productType, displayProductType(productType), registrationNo, contactNo, emailId, referenceFromName, remark)
         .any { it.lowercase().contains(q) }
 }

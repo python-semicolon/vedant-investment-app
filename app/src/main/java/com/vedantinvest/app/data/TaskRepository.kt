@@ -9,6 +9,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
 import com.vedantinvest.app.domain.TASK_PRIORITY_LABELS
 import com.vedantinvest.app.domain.display
+import com.vedantinvest.app.domain.endOfDay
 import com.vedantinvest.app.domain.taskVisibleTo
 import com.vedantinvest.app.domain.toLocalDate
 import com.vedantinvest.app.domain.visibleTo
@@ -82,7 +83,35 @@ object TaskRepository {
         awaitClose { registrations.forEach { it.remove() } }
     }
 
-    suspend fun create(input: NewTask, actor: Actor): String {
+    suspend fun create(input: NewTask, actor: Actor): String = tasks.add(newTaskDoc(input, actor)).await().id
+
+    /**
+     * A repeating task, as the website saves it: one task per date, each due at the end of its
+     * day, written together and linked by recurrenceId. Returns how many were created.
+     */
+    suspend fun createRecurring(input: NewTask, dates: List<java.time.LocalDate>, label: String, actor: Actor): Int {
+        val recurrenceId = tasks.document().id
+        val batch = Firebase.firestore.batch()
+        dates.forEachIndexed { i, date ->
+            val doc = newTaskDoc(input.copy(deadline = date.endOfDay()), actor) + mapOf(
+                "recurrenceId" to recurrenceId,
+                "recurrenceIndex" to i + 1,
+                "recurrenceCount" to dates.size,
+                "recurrenceLabel" to label,
+            )
+            batch.set(tasks.document(), doc)
+        }
+        batch.commit().await()
+        return dates.size
+    }
+
+    suspend fun rename(task: Task, title: String, actor: Actor) = update(
+        task,
+        mapOf("title" to title.trim()),
+        historyEntry("renamed", actor, title.trim()),
+    )
+
+    private fun newTaskDoc(input: NewTask, actor: Actor): Map<String, Any> {
         val now = Timestamp.now()
         val data = mutableMapOf<String, Any?>(
             "title" to input.title.trim(),
@@ -106,7 +135,7 @@ object TaskRepository {
             "relatedLeadId" to input.relatedLead?.id,
             "relatedLeadName" to input.relatedLead?.name?.takeIf { it.isNotBlank() },
         )
-        return tasks.add(data.withoutNulls()).await().id
+        return data.withoutNulls()
     }
 
     private suspend fun update(task: Task, fields: Map<String, Any?>, history: Map<String, Any>) {

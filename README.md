@@ -7,7 +7,7 @@ The native Android app for the Vedant Invest & Insure software, written in Kotli
 1. Clone this repository and open the folder in Android Studio (Ladybug or newer).
 2. Let Gradle sync. Android Studio creates `local.properties` with your SDK path.
 3. Set the website address in `gradle.properties` (see [Configuration](#configuration)).
-4. Run the `app` configuration on a phone or emulator (Android 8.0 / API 26 or newer).
+4. Run the `app` configuration on a phone or emulator (Android 9 / API 28 or newer).
 
 Command line: `./gradlew assembleDebug` builds `app/build/outputs/apk/debug/app-debug.apk`; `./gradlew testDebugUnitTest` runs the unit tests.
 
@@ -32,14 +32,15 @@ VEDANT_API_BASE_URL=https://your-live-website.example
 | --- | --- |
 | Sign in | User ID or email and password. From 9 AM to 6 PM IST a 6-digit code is emailed and must be entered, the same as on the website. Forgot password sends a reset code. |
 | Dashboard | Policies and premium by period, renewals due, your open tasks, premium by line of business, top insurers, leads, follow-ups, quote-to-close time. |
-| Policies | Search and filter by line of business. Policy details with call / WhatsApp / email, documents, notes, client folder, renew, add a task, delete (moves to Restore). |
+| Policies | Search (full product names too, e.g. "two wheeler") and filter by line of business; admins export the list as CSV. Policy details with call / WhatsApp / email, documents, notes, client folder, renew, add a task, delete (moves to Restore). |
 | Add / Edit / Renew policy | AI auto-fill from the policy PDF (new policies and renewals, through the website's n8n workflow), all the policy fields, commission as % or ₹, PDF upload or Drive link, other documents (as many as needed, kept in the policy's documentsFolder like the website), and the client folder (suggested from the client's name, or last year's folder for a renewal). A renewal marks last year's term renewed; a policy from a won lead is recorded on the lead. |
 | CRM (leads) | Pipeline by stage, search, "assigned to me". Lead details: move stage, won / lost (with reason) / reopen, add their policy, follow-up tasks, log calls, WhatsApp, meetings and notes with the next follow-up date. Quote and close dates are saved automatically and can be corrected when editing. |
-| Tasks | Private tasks (yours, created by you, following, done, archived), with a Leads tab. Task details: complete / reopen, reassign, deadline, priority, participants and observers, Quotation given (time tracking until the task is completed), history, and chat with file attachments and unread counts. |
-| Reminders | Renewals due (30 days before expiry to 10 days after) with a Send reminder on WhatsApp button (opens WhatsApp or WhatsApp Business with the message typed in), Renew (add the new policy or link one already added) and Mark as Lapsed; lead follow-ups; your tasks due. |
+| Home | One search box for clients, policies, leads and tasks; what needs doing today; quick actions; every section one tap away. |
+| Tasks | Private tasks (my tasks, I created, all open, done, following, upcoming repeats, archived), sorted by deadline (soonest or latest), priority, or newest / oldest created. Repeating tasks (every day, chosen weekdays, or the same date each month, for a number of periods or until a date) are saved one per date and each appears 3 days before its date, as on the website. Admins see Team performance. Task details: rename, complete / reopen, reassign, deadline, priority, participants and observers, Quotation given (time tracking until the task is completed), history, and chat with file attachments and unread counts. |
+| Reminders | Search (name, policy number, phone, vehicle, insurer, product…) and an expiry date range, as on the website. Renewals due (30 days before expiry to 10 days after) with a Send reminder on WhatsApp button (opens WhatsApp or WhatsApp Business with the message typed in), Renew (add the new policy or link one already added) and Mark as Lapsed; lead follow-ups; your tasks due. |
 | Client Folders | Folders per client, add or move policies, upload client documents, rename, delete, and share a link with the client (or stop sharing). |
 | Claims | In progress, settled (amount and date, optionally with NCB 0), last year's claim, claim documents, remove a claim. |
-| Commission | By financial year and line of business. Staff fill in the net premium and commission; admins see amounts month by month and per line. Lapsed policies are included. |
+| Commission | By financial year and line of business. Staff fill in the net premium and commission; admins see amounts month by month, per line and per lead source, and export the website's four CSVs (monthly, by lead source, by line, full statement). Lapsed policies are included. |
 | Renewal Tracker (admin) | Each client's renewed / lapsed record, renewal rate and standing. |
 | Lapsed | Lapsed policies with reasons; restore. |
 | Activity Log | The latest 100 changes, with what changed. |
@@ -51,9 +52,8 @@ VEDANT_API_BASE_URL=https://your-live-website.example
 These parts of the website aren't in the app yet:
 
 - AI auto-fill of several PDFs in a row (the app reads one PDF at a time).
-- CSV export and the analytics PDF report.
+- The analytics PDF report and the client-premium CSV on Client Folders. (Policies and Commission CSV exports are in the app, for admins; they open the share sheet.)
 - The leads board's drag and drop. The app moves leads with stage buttons instead.
-- The Team performance table on Tasks.
 - Client folder suggestions for grouping existing policies.
 - Company-name clean-up tools.
 
@@ -81,7 +81,7 @@ The latest APK is always at:
 
 https://github.com/python-semicolon/vedant-investment-app/releases/latest/download/vedant-invest-insure.apk
 
-Open it on an Android phone (8.0 or newer) and allow installing from that source when asked. The link works for anyone only while this repository is public.
+Open it on an Android phone (Android 9 or newer) and allow installing from that source when asked. The link works for anyone only while this repository is public.
 
 ## Publishing a new version
 
@@ -96,4 +96,4 @@ Releases are signed with a private key that is **never** kept in this repository
 
 To build a signed release on your own PC, put a `keystore.properties` file (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in `~/.vedant-signing/`, or point `VEDANT_SIGNING_PROPERTIES` at one. Keep the key and its password backed up somewhere safe: every future release must be signed with the same key, or the new APK won't install over the old one.
 
-The key used before December 2026 was public (it was committed here) and must not be used again. Phones that installed an APK signed with it need the app uninstalled once before installing a newer release.
+The key used before December 2026 was public (it was committed here) and must not be used again. `signing/rotation.lineage` is that key's signed handover to the current key (Android APK Signature Scheme v3 key rotation): the workflow signs each APK with the current key plus this lineage, so phones with an older version accept it as a normal update, and the old key can no longer sign updates (its rollback capability is off). The lineage holds only certificates and signatures, no private key. This is why the app needs Android 9 or newer.

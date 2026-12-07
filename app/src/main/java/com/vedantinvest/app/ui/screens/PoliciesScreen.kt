@@ -54,6 +54,9 @@ import com.vedantinvest.app.ui.components.Loading
 import com.vedantinvest.app.ui.components.SearchField
 import com.vedantinvest.app.ui.components.SectionCard
 import com.vedantinvest.app.ui.components.Tone
+import com.vedantinvest.app.data.CsvExport
+import com.vedantinvest.app.domain.displayProductType
+import androidx.compose.material.icons.outlined.FileDownload
 
 private const val PAGE = 60
 
@@ -62,6 +65,8 @@ private const val PAGE = 60
 fun PoliciesScreen(nav: NavHostController, modifier: Modifier) {
     val app = LocalAppState.current
     val state by app.policies.collectAsStateWithLifecycle()
+    val user by app.user.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var line by rememberSaveable { mutableStateOf("") }
     var shown by rememberSaveable { mutableStateOf(PAGE) }
@@ -93,11 +98,32 @@ fun PoliciesScreen(nav: NavHostController, modifier: Modifier) {
                 }
             } else {
                 item {
-                    Text(
-                        "${filtered.size} ${if (filtered.size == 1) "policy" else "policies"} · ${rupees(filtered.filterNot { it.isOthersPolicy }.sumOf { it.premium() })}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${filtered.size} ${if (filtered.size == 1) "policy" else "policies"} · ${rupees(filtered.filterNot { it.isOthersPolicy }.sumOf { it.premium() })}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        // As on the website: admins export the policies shown, as CSV
+                        if (user?.isAdmin == true) {
+                            androidx.compose.material3.TextButton(onClick = {
+                                CsvExport.share(
+                                    context, "policies.csv",
+                                    listOf("Name", "Product Type", "Company", "Policy Number", "Start Date", "Expiry Date", "Premium Amount", "Remarks"),
+                                    filtered.map { p ->
+                                        listOf(
+                                            p.policyholderName, displayProductType(p.productType).ifBlank { "General" }, p.insuranceCompany,
+                                            p.policyNumber, p.startDate, p.expiryDate, p.data["premiumAmount"], p.remark,
+                                        )
+                                    },
+                                )
+                            }) {
+                                Icon(Icons.Outlined.FileDownload, null)
+                                Text("  Export")
+                            }
+                        }
+                    }
                 }
                 items(filtered.take(shown), key = { it.id }) { policy -> PolicyCard(policy) { nav.navigate(Routes.policy(policy.id)) } }
                 if (filtered.size > shown) {
@@ -141,7 +167,7 @@ fun PolicyCard(policy: Policy, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(policy.policyholderName.ifBlank { "Unnamed" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    listOf(policy.productType, policy.insuranceCompany).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "No details" },
+                    listOf(com.vedantinvest.app.domain.displayProductType(policy.productType), policy.insuranceCompany).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "No details" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

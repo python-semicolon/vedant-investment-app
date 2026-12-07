@@ -123,7 +123,7 @@ fun LeadDetailScreen(id: String, nav: NavHostController, modifier: Modifier) {
                         Column(Modifier.weight(1f)) {
                             Text(lead.name, style = MaterialTheme.typography.titleLarge)
                             Text(
-                                listOfNotNull(lead.interestedIn, lead.expectedPremium?.let(::rupees)).joinToString(" · ").ifBlank { "No details yet" },
+                                listOfNotNull(lead.interestedIn?.let { com.vedantinvest.app.domain.displayProductType(it) }, lead.expectedPremium?.let(::rupees)).joinToString(" · ").ifBlank { "No details yet" },
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }

@@ -125,7 +125,7 @@ fun LeadCard(lead: Lead, senderName: String?, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(lead.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    listOfNotNull(lead.interestedIn, lead.expectedPremium?.let(::rupees)).joinToString(" · ").ifBlank { "No details yet" },
+                    listOfNotNull(lead.interestedIn?.let { com.vedantinvest.app.domain.displayProductType(it) }, lead.expectedPremium?.let(::rupees)).joinToString(" · ").ifBlank { "No details yet" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

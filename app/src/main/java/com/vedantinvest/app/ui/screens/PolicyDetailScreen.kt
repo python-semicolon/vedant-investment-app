@@ -128,7 +128,7 @@ fun PolicyDetailScreen(id: String, nav: NavHostController, modifier: Modifier) {
                         SectionCard {
                             Text(policy.policyholderName.ifBlank { "Unnamed" }, style = MaterialTheme.typography.titleLarge)
                             Text(
-                                listOf(policy.productType, policy.insuranceCompany).filter { it.isNotBlank() }.joinToString(" · "),
+                                listOf(com.vedantinvest.app.domain.displayProductType(policy.productType), policy.insuranceCompany).filter { it.isNotBlank() }.joinToString(" · "),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

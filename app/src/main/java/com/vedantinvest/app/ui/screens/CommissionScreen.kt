@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +63,88 @@ import java.util.Locale
  * Commission by financial year (April to March): staff fill in the net premium and the
  * commission % or ₹; only admins see the amounts, month by month and per line of business.
  */
+/** The website's four commission CSVs (admins): monthly, by lead source, by line, full statement */
+@Composable
+private fun CommissionExportMenu(year: Int, line: String, entries: List<com.vedantinvest.app.domain.CommissionEntry>, lapsedIds: Set<String>) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val period = (financialYearLabel(year) + if (line.isNotEmpty()) " $line" else "").replace(Regex("\\s+"), "-")
+    val calculated = entries.filter { it.status == CommissionStatus.Calculated }
+    val totalCommission = calculated.sumOf { it.commission }
+    val totalNet = calculated.sumOf { it.netPremium ?: 0.0 }
+    fun money(v: Double) = "%.2f".format(v)
+    fun monthName(key: String?) = key?.let {
+        Month.of(it.substringAfter('-').toInt()).getDisplayName(TextStyle.SHORT, Locale.ENGLISH) + " " + it.substringBefore('-')
+    }.orEmpty()
+
+    androidx.compose.foundation.layout.Box {
+        androidx.compose.material3.TextButton(onClick = { open = true }) {
+            androidx.compose.material3.Icon(Icons.Outlined.FileDownload, null)
+            Text("  Export")
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Month by month") }, onClick = {
+                open = false
+                val rows = summariseByMonth(entries, financialYearMonths(year))
+                com.vedantinvest.app.data.CsvExport.share(
+                    context, "commission-monthly-$period.csv",
+                    listOf("Month", "Policies", "Net Premium", "Commission", "Pending Policies"),
+                    rows.map { listOf(monthName(it.key), it.policies, money(it.netPremium), money(it.commission), it.pending) } +
+                        listOf(listOf("Total", rows.sumOf { it.policies }, money(rows.sumOf { it.netPremium }), money(rows.sumOf { it.commission }), rows.sumOf { it.pending })),
+                )
+            })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("By lead source") }, onClick = {
+                open = false
+                val rows = com.vedantinvest.app.domain.summariseBySource(entries)
+                com.vedantinvest.app.data.CsvExport.share(
+                    context, "commission-by-lead-source-$period.csv",
+                    listOf("Lead Source", "Policies", "Net Premium", "Commission", "Share of Commission", "Pending Policies"),
+                    rows.map {
+                        listOf(it.key, it.policies, money(it.netPremium), money(it.commission),
+                            if (totalCommission > 0) "%.1f%%".format(it.commission / totalCommission * 100) else "", it.pending)
+                    } + listOf(listOf("Total", calculated.size, money(totalNet), money(totalCommission), if (totalCommission > 0) "100.0%" else "", entries.size - calculated.size)),
+                )
+            })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("By line of business") }, onClick = {
+                open = false
+                com.vedantinvest.app.data.CsvExport.share(
+                    context, "commission-by-line-$period.csv",
+                    listOf("Line of Business", "Policies", "Premium", "Net Premium", "Commission", "Share of Commission %", "Average Rate %", "Pending Policies"),
+                    summariseByLine(entries).map {
+                        listOf(it.key, it.policies, money(it.premium), money(it.netPremium), money(it.commission),
+                            if (totalCommission > 0) "%.2f".format(it.commission / totalCommission * 100) else "",
+                            it.averageRate?.let { r -> "%.2f".format(r) } ?: "", it.pending)
+                    },
+                )
+            })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Full statement") }, onClick = {
+                open = false
+                com.vedantinvest.app.data.CsvExport.share(
+                    context, "commission-statement-$period.csv",
+                    listOf("Month", "Start Date", "Policyholder", "Policy Number", "Insurance Company", "Product Type", "Business Type", "Lead Source", "Net Premium", "Commission %", "Commission", "Notes"),
+                    entries.sortedBy { it.policy.startDate }.map { e ->
+                        val done = e.status == CommissionStatus.Calculated
+                        listOf(
+                            monthName(e.monthKey), e.policy.startDate, e.policy.policyholderName, e.policy.policyNumber, e.policy.insuranceCompany,
+                            com.vedantinvest.app.domain.displayProductType(e.policy.productType), e.policy.businessType, e.policy.leadSource.trim(),
+                            e.netPremium?.let(::money) ?: "", e.percent?.let { "%.2f".format(it) } ?: "", if (done) money(e.commission) else "",
+                            listOfNotNull(
+                                "Lapsed".takeIf { e.policy.id in lapsedIds },
+                                "Entered as amount".takeIf { done && e.isAmount },
+                                when (e.status) {
+                                    CommissionStatus.MissingCommission -> "Commission not entered"
+                                    CommissionStatus.MissingNetPremium -> "Net premium not entered"
+                                    else -> null
+                                },
+                            ).joinToString(", "),
+                        )
+                    },
+                )
+            })
+        }
+    }
+}
+
 @Composable
 fun CommissionScreen(nav: NavHostController, modifier: Modifier) {
     val app = LocalAppState.current
@@ -95,7 +178,10 @@ fun CommissionScreen(nav: NavHostController, modifier: Modifier) {
 
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text(if (isAdmin) "Commission statement" else "Commission entry", style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (isAdmin) "Commission statement" else "Commission entry", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                if (isAdmin) CommissionExportMenu(year, line, inLine, lapsedIds)
+            }
             Text("Booked in the month the policy starts. Commission is a % of the net premium, or an amount in rupees.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         if (policies.loading) {
@@ -155,6 +241,23 @@ fun CommissionScreen(nav: NavHostController, modifier: Modifier) {
                     }
                 }
             }
+            // Which lead sources bring in the most commission (website: Commission by lead source)
+            val sources = com.vedantinvest.app.domain.summariseBySource(inLine)
+            if (sources.isNotEmpty()) {
+                item {
+                    SectionCard(title = "By lead source") {
+                        val max = sources.maxOf { it.commission }.coerceAtLeast(1.0)
+                        sources.forEach { s ->
+                            BarRow(s.key, rupeesExact(s.commission), (s.commission / max).toFloat())
+                            Text(
+                                "${s.policies} policies · net premium ${rupeesExact(s.netPremium)}${if (s.pending > 0) " · ${s.pending} to fill" else ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -187,7 +290,7 @@ private fun EntryCard(entry: CommissionEntry, isAdmin: Boolean, isLapsed: Boolea
             Column(Modifier.weight(1f)) {
                 Text(p.policyholderName, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    listOf(p.productType, p.insuranceCompany, "starts ${displayStoredDate(p.startDate)}").filter { it.isNotBlank() }.joinToString(" · "),
+                    listOf(com.vedantinvest.app.domain.displayProductType(p.productType), p.insuranceCompany, "starts ${displayStoredDate(p.startDate)}").filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -57,6 +57,67 @@ val taskOrder: Comparator<Task> = compareBy<Task> { if (it.status == "completed"
     .thenBy { PRIORITY_RANK[it.priority] ?: 1 }
     .thenByDescending { it.createdAt.time }
 
+/** Higher priority first; tasks without a priority count as medium (the website's compareTaskPriority) */
+val taskPriorityOrder: Comparator<Task> = compareBy { PRIORITY_RANK[it.priority] ?: 1 }
+
+/** How a task list can be ordered, as on the website's Tasks page (TASK_SORT_LABELS) */
+enum class TaskSort(val label: String) {
+    DeadlineSoonest("Deadline: soonest first"),
+    Priority("Priority: high first"),
+    DeadlineLatest("Deadline: latest first"),
+    Newest("Newest created"),
+    Oldest("Oldest created"),
+}
+
+/**
+ * The website's compareTasks: tasks without a deadline go last when sorting by deadline, and
+ * priority breaks ties. Within a priority, newest first.
+ */
+fun taskComparator(sort: TaskSort): Comparator<Task> = when (sort) {
+    TaskSort.Priority -> taskPriorityOrder.thenByDescending { it.createdAt.time }
+    TaskSort.Newest -> compareByDescending { it.createdAt.time }
+    TaskSort.Oldest -> compareBy { it.createdAt.time }
+    TaskSort.DeadlineSoonest -> compareBy<Task> { it.deadline == null }.thenBy { it.deadline?.time ?: 0L }
+        .then(taskPriorityOrder).thenByDescending { it.createdAt.time }
+    TaskSort.DeadlineLatest -> compareBy<Task> { it.deadline == null }.thenByDescending { it.deadline?.time ?: 0L }
+        .then(taskPriorityOrder).thenByDescending { it.createdAt.time }
+}
+
+/** One person's row in the Team performance view (admins), as on the website's Tasks page */
+data class TeamStats(
+    val userId: String,
+    val name: String,
+    val total: Int,
+    val open: Int,
+    val completed: Int,
+    val completedThisMonth: Int,
+    val completedLate: Int,
+    val overdue: Int,
+    val quotes: Int,
+    val avgQuoteToCloseDays: Double?,
+)
+
+fun teamStats(tasks: List<Task>, members: List<AppUser>, today: LocalDate = today()): List<TeamStats> {
+    val monthStart = today.withDayOfMonth(1)
+    val ids = (members.map { it.userId } + tasks.map { it.assigneeId }).filter { it.isNotBlank() }.distinct()
+    return ids.map { id ->
+        val mine = tasks.filter { it.assigneeId == id }
+        val completed = mine.filter { it.status == "completed" }
+        TeamStats(
+            userId = id,
+            name = members.firstOrNull { it.userId == id }?.displayName ?: mine.firstOrNull()?.assigneeName ?: id,
+            total = mine.size,
+            open = mine.count { it.status != "completed" && !it.archived },
+            completed = completed.size,
+            completedThisMonth = completed.count { t -> t.completedAt?.let { !it.toLocalDate().isBefore(monthStart) } == true },
+            completedLate = completed.count { t -> t.deadline != null && t.completedAt != null && t.completedAt.after(t.deadline) },
+            overdue = mine.count { isTaskOverdue(it) },
+            quotes = mine.count { it.quotedAt != null },
+            avgQuoteToCloseDays = averageDays(mine.map { taskQuoteTimes(it, today).quoteToCloseDays }),
+        )
+    }.sortedWith(compareByDescending<TeamStats> { it.completed }.thenBy { it.name.lowercase() })
+}
+
 data class TaskQuoteTimes(val quoteToCloseDays: Long?, val openDays: Long?)
 
 /** A task's quotation is given with "Quotation given" and closes when the task is completed */
@@ -84,5 +145,6 @@ fun describeHistory(action: String, text: String?): String = when (action) {
     "priority_changed" -> "changed the priority to ${text.orEmpty()}"
     "quoted" -> "marked the quotation given on ${text.orEmpty()}"
     "unquoted" -> "cleared the quotation date"
+    "renamed" -> "renamed the task to \"${text.orEmpty()}\""
     else -> action
 }

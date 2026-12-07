@@ -84,6 +84,8 @@ import com.vedantinvest.app.ui.components.ChoiceField
 import com.vedantinvest.app.ui.components.ConfirmDialog
 import com.vedantinvest.app.ui.components.DateField
 import com.vedantinvest.app.ui.components.DetailRow
+import com.vedantinvest.app.ui.components.TextPromptDialog
+import androidx.compose.material.icons.outlined.Edit
 import com.vedantinvest.app.ui.components.EmptyState
 import com.vedantinvest.app.ui.components.Loading
 import com.vedantinvest.app.ui.components.SectionCard
@@ -96,7 +98,7 @@ import com.vedantinvest.app.ui.components.rememberRunner
 fun TaskDetailScreen(id: String, nav: NavHostController, modifier: Modifier) {
     val app = LocalAppState.current
     val user by app.user.collectAsStateWithLifecycle()
-    val tasks by app.tasks.collectAsStateWithLifecycle()
+    val tasks by app.allTasks.collectAsStateWithLifecycle() // An upcoming repeat can still be opened
     val members by app.members.collectAsStateWithLifecycle()
     val task = tasks.items.firstOrNull { it.id == id }
     val runner = rememberRunner()
@@ -105,6 +107,7 @@ fun TaskDetailScreen(id: String, nav: NavHostController, modifier: Modifier) {
     var confirmDelete by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<String?>(null) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     var files by remember { mutableStateOf(listOf<PickedFile>()) }
     val messages by remember(id) { TaskRepository.listenMessages(id) }.collectAsState(initial = emptyList())
@@ -170,12 +173,19 @@ fun TaskDetailScreen(id: String, nav: NavHostController, modifier: Modifier) {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     SectionCard {
-                        Text(task.title, style = MaterialTheme.typography.titleLarge)
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text(task.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            if (canManage) {
+                                IconButton(onClick = { renaming = true }) { Icon(Icons.Outlined.Edit, "Rename task") }
+                            }
+                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Badge(TASK_STATUS_LABELS[task.status].orEmpty(), if (done) Tone.Success else Tone.Info)
                             if (isTaskOverdue(task)) Badge("Overdue", Tone.Danger)
                             if (task.archived) Badge("Archived", Tone.Neutral)
+                            if (task.recurrenceId != null) Badge("Repeats · ${task.recurrenceIndex ?: "?"} of ${task.recurrenceCount ?: "?"}", Tone.Accent)
                         }
+                        task.recurrenceLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         task.description?.let { Text(it) }
                         val allowed = canCompleteTask(task, me)
                         Button(
@@ -306,6 +316,19 @@ fun TaskDetailScreen(id: String, nav: NavHostController, modifier: Modifier) {
             }
         }
 
+        if (renaming) {
+            TextPromptDialog(
+                title = "Rename task",
+                label = "Task name",
+                confirmLabel = "Save",
+                initial = task.title,
+                onDismiss = { renaming = false },
+                onConfirm = { name ->
+                    renaming = false
+                    if (name.trim() != task.title) runner.run("Task renamed") { TaskRepository.rename(task, name, me) }
+                },
+            )
+        }
         if (confirmDelete) {
             ConfirmDialog(
                 "Delete this task?", "The task, its chat and its files are deleted for good.", "Delete",

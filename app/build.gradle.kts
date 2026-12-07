@@ -42,7 +42,9 @@ android {
 
     defaultConfig {
         applicationId = "com.vedantinvest.app"
-        minSdk = 26
+        // Android 9+: release APKs carry a key rotation proof (signing/rotation.lineage), which
+        // Android 9 and newer use to accept them as updates over APKs signed with the old key
+        minSdk = 28
         targetSdk = 35
         // Each release build gets a higher number (the workflow passes its run number) so a
         // newer APK installs over an older one

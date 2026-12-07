@@ -134,7 +134,7 @@ fun RenewalTrackerScreen(nav: NavHostController, modifier: Modifier) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { if (term.outcome != TermOutcome.Lapsed) nav.navigate(Routes.policy(term.policy.id)) }, modifier = Modifier.weight(1f)) {
                                 Text(
-                                    "${term.policy.productType.ifBlank { "Policy" }} · to ${displayStoredDate(term.expiryDate)}",
+                                    "${com.vedantinvest.app.domain.displayProductType(term.policy.productType).ifBlank { "Policy" }} · to ${displayStoredDate(term.expiryDate)}",
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
@@ -179,7 +179,7 @@ fun LapsedScreen(modifier: Modifier) {
                         Column(Modifier.weight(1f)) {
                             Text(policy.policyholderName, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                listOf(policy.productType, policy.insuranceCompany, policy.policyNumber).filter { it.isNotBlank() }.joinToString(" · "),
+                                listOf(com.vedantinvest.app.domain.displayProductType(policy.productType), policy.insuranceCompany, policy.policyNumber).filter { it.isNotBlank() }.joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

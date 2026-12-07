@@ -35,8 +35,18 @@ import com.vedantinvest.app.data.TaskMember
 import com.vedantinvest.app.data.TaskRepository
 import com.vedantinvest.app.domain.TASK_PRIORITIES
 import com.vedantinvest.app.domain.TASK_PRIORITY_LABELS
+import com.vedantinvest.app.domain.RecurrenceEnd
+import com.vedantinvest.app.domain.RecurrenceFrequency
+import com.vedantinvest.app.domain.RecurrenceRule
+import com.vedantinvest.app.domain.WEEKDAYS
+import com.vedantinvest.app.domain.describeRecurrence
 import com.vedantinvest.app.domain.endOfDay
 import com.vedantinvest.app.domain.parseDay
+import com.vedantinvest.app.domain.recurrenceDates
+import com.vedantinvest.app.domain.recurrenceError
+import com.vedantinvest.app.domain.shortLabel
+import com.vedantinvest.app.domain.today
+import com.vedantinvest.app.ui.components.ErrorText
 import com.vedantinvest.app.ui.LocalAppState
 import com.vedantinvest.app.ui.SubScreen
 import com.vedantinvest.app.ui.components.ChoiceField
@@ -69,6 +79,23 @@ fun TaskFormScreen(policyId: String?, leadId: String?, onDone: (String) -> Unit,
     var titleError by remember { mutableStateOf<String?>(null) }
     var prefilled by rememberSaveable { mutableStateOf(false) }
 
+    // Repeat (as on the website): one task per date, linked together
+    var repeats by rememberSaveable { mutableStateOf(false) }
+    var frequency by rememberSaveable { mutableStateOf(RecurrenceFrequency.Weekly) }
+    var weekdays by rememberSaveable { mutableStateOf(setOf<Int>()) } // DayOfWeek values
+    var repeatStart by rememberSaveable { mutableStateOf("") }
+    var endByCount by rememberSaveable { mutableStateOf(true) }
+    var periods by rememberSaveable { mutableStateOf("4") }
+    var repeatUntil by rememberSaveable { mutableStateOf("") }
+    val rule = RecurrenceRule(
+        frequency = frequency,
+        weekdays = weekdays.map { java.time.DayOfWeek.of(it) }.toSet(),
+        start = parseDay(repeatStart.ifBlank { deadline }) ?: today(),
+        end = if (endByCount) RecurrenceEnd.Count(periods.toIntOrNull() ?: 0) else RecurrenceEnd.Until(parseDay(repeatUntil)),
+    )
+    val repeatError = if (repeats) recurrenceError(rule) else null
+    val repeatCount = if (repeats && repeatError == null) recurrenceDates(rule).size else 0
+
     // A follow-up task for a lead starts with its details and its follow-up date
     LaunchedEffect(lead?.id, policy?.id) {
         if (prefilled) return@LaunchedEffect
@@ -98,10 +125,48 @@ fun TaskFormScreen(policyId: String?, leadId: String?, onDone: (String) -> Unit,
                 Field("Title *", title, { title = it; titleError = null }, error = titleError)
                 Field("Description", description, { description = it }, singleLine = false, minLines = 3)
                 ChoiceField("Assigned to", assigneeId, members.map { it.userId to it.displayName }, { assigneeId = it })
-                DateField("Deadline", deadline, { deadline = it })
+                if (!repeats) DateField("Deadline", deadline, { deadline = it })
                 Text("Priority", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TASK_PRIORITIES.forEach { p -> FilterChip(selected = priority == p, onClick = { priority = p }, label = { Text(TASK_PRIORITY_LABELS[p].orEmpty()) }) }
+                }
+            }
+            SectionCard(title = "Repeat") {
+                ToggleRow("Repeat this task", repeats) { repeats = it }
+                if (repeats) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RecurrenceFrequency.entries.forEach { f ->
+                            FilterChip(selected = frequency == f, onClick = { frequency = f }, label = { Text(f.label) })
+                        }
+                    }
+                    if (frequency == RecurrenceFrequency.Weekly) {
+                        Text("On these days", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            WEEKDAYS.forEach { day ->
+                                val on = day.value in weekdays
+                                FilterChip(selected = on, onClick = { weekdays = if (on) weekdays - day.value else weekdays + day.value }, label = { Text(day.shortLabel()) })
+                            }
+                        }
+                    }
+                    DateField(if (frequency == RecurrenceFrequency.Monthly) "First date (repeats on this day each month)" else "Starting from", repeatStart.ifBlank { deadline }, { repeatStart = it })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = endByCount, onClick = { endByCount = true }, label = { Text("For a number of ${frequency.many}") })
+                        FilterChip(selected = !endByCount, onClick = { endByCount = false }, label = { Text("Until a date") })
+                    }
+                    if (endByCount) {
+                        Field("How many ${frequency.many}", periods, { periods = it.filter(Char::isDigit).take(3) }, keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                    } else {
+                        DateField("Until", repeatUntil, { repeatUntil = it })
+                    }
+                    if (repeatError != null) {
+                        ErrorText(repeatError)
+                    } else {
+                        Text(
+                            "${describeRecurrence(rule)}. Creates $repeatCount ${if (repeatCount == 1) "task" else "tasks"}, each due on its own date. Each shows in Tasks 3 days before its date.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
             SectionCard(title = "Who else sees it") {
@@ -113,7 +178,7 @@ fun TaskFormScreen(policyId: String?, leadId: String?, onDone: (String) -> Unit,
                 MemberChips("Participants (work on it)", participants, onAdd = { picking = "participants" }) { m -> participants = participants - m }
                 MemberChips("Observers (follow it)", observers, onAdd = { picking = "observers" }) { m -> observers = observers - m }
             }
-            PrimaryButton("Create task", runner.busy) {
+            PrimaryButton(if (repeatCount > 1) "Create $repeatCount tasks" else "Create task", runner.busy) {
                 val me = user ?: return@PrimaryButton
                 val assignee = members.firstOrNull { it.userId == assigneeId } ?: me
                 if (title.isBlank()) {
@@ -131,6 +196,17 @@ fun TaskFormScreen(policyId: String?, leadId: String?, onDone: (String) -> Unit,
                     relatedPolicy = policy,
                     relatedLead = lead,
                 )
+                if (repeats) {
+                    if (repeatError != null) {
+                        runner.say(repeatError)
+                        return@PrimaryButton
+                    }
+                    val dates = recurrenceDates(rule)
+                    runner.run("${dates.size} repeating tasks created", onDone = onBack) {
+                        TaskRepository.createRecurring(input, dates, describeRecurrence(rule), me)
+                    }
+                    return@PrimaryButton
+                }
                 var newId = ""
                 runner.run("Task created", onDone = { onDone(newId) }) { newId = TaskRepository.create(input, me) }
             }

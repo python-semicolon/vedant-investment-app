@@ -101,6 +101,33 @@ fun summariseByMonth(entries: List<CommissionEntry>, monthKeys: List<String>): L
     return monthKeys.map { totals(it, byMonth[it].orEmpty()) }
 }
 
+const val NO_LEAD_SOURCE = "Not recorded"
+
+/**
+ * Commission per lead source, most revenue first and Not recorded last (the website's
+ * summariseBySource). A source's spelling follows the listed sources, so "google " and "Google"
+ * count together.
+ */
+fun summariseBySource(entries: List<CommissionEntry>): List<CommissionTotals> {
+    fun sourceOf(raw: String): String {
+        val cleaned = raw.trim().replace(Regex("\\s+"), " ")
+        if (cleaned.isEmpty()) return NO_LEAD_SOURCE
+        return LEAD_SOURCES.firstOrNull { it.equals(cleaned, ignoreCase = true) } ?: cleaned
+    }
+    val groups = linkedMapOf<String, Pair<String, MutableList<CommissionEntry>>>()
+    entries.forEach { e ->
+        val source = sourceOf(e.policy.leadSource)
+        groups.getOrPut(source.lowercase()) { source to mutableListOf() }.second += e
+    }
+    return groups.values.map { (source, list) -> totals(source, list) }
+        .sortedWith(
+            compareBy<CommissionTotals> { it.key == NO_LEAD_SOURCE }
+                .thenByDescending { it.commission }
+                .thenByDescending { it.policies }
+                .thenBy { it.key },
+        )
+}
+
 /** Totals per line of business (Motor, Health, ...), highest commission first */
 fun summariseByLine(entries: List<CommissionEntry>): List<CommissionTotals> =
     entries.groupBy { lineLabel(it.policy.lineOfBusiness()) }

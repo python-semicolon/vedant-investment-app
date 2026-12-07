@@ -57,7 +57,7 @@ import com.vedantinvest.app.data.PolicyExtraction
 import com.vedantinvest.app.data.PolicyRepository
 import com.vedantinvest.app.data.StoredDocument
 import com.vedantinvest.app.data.toMap
-import com.vedantinvest.app.domain.PRODUCT_TYPES
+import com.vedantinvest.app.domain.PRODUCT_TYPE_OPTIONS
 import com.vedantinvest.app.domain.canonicalProductType
 import com.vedantinvest.app.ui.components.CollapsibleCard
 import com.vedantinvest.app.domain.commissionFor
@@ -486,7 +486,7 @@ fun PolicyFormScreen(
 
                 SectionCard(title = "Client") {
                     Field("Policyholder name *", v("policyholderName"), { set("policyholderName", it) }, error = errors["policyholderName"])
-                    ChoiceField("Product type *", v("productType"), simpleOptions(PRODUCT_TYPES), { set("productType", it) }, allowCustom = true, error = errors["productType"])
+                    ChoiceField("Product type *", v("productType"), PRODUCT_TYPE_OPTIONS, { set("productType", it) }, allowCustom = true, error = errors["productType"])
                     Field("Contact number", v("contactNo"), { set("contactNo", it) }, keyboardType = KeyboardType.Phone)
                     Field("Email", v("emailId"), { set("emailId", it) }, keyboardType = KeyboardType.Email)
                     ChoiceField("Lead source", v("leadSource"), simpleOptions(leadSourceOptions(policies.items.map { it.leadSource })), { set("leadSource", it) }, allowCustom = true)

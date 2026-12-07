@@ -60,6 +60,11 @@ import com.vedantinvest.app.ui.Section
 import com.vedantinvest.app.ui.components.Tone
 import com.vedantinvest.app.ui.components.color
 import java.time.LocalTime
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.vedantinvest.app.domain.matches
+import com.vedantinvest.app.ui.components.SearchField
 
 /**
  * The start screen: what needs attention today, the most common jobs as big buttons, and every
@@ -87,10 +92,42 @@ fun HomeScreen(nav: NavHostController, user: AppUser, go: (Section) -> Unit, mod
         else -> "Good evening"
     }
 
+    var query by rememberSaveable { mutableStateOf("") }
+
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text("$greeting, ${user.displayName.substringBefore(' ')}", style = MaterialTheme.typography.headlineSmall)
             Text(today.display(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // One search for everything: clients and policies, leads and tasks
+        item { SearchField(query, { query = it }, "Search clients, policies, leads, tasks") }
+        val q = query.trim()
+        if (q.isNotEmpty()) {
+            val lower = q.lowercase()
+            val policyHits = policies.items.filter { it.matches(q) }
+            val leadHits = leads.items.filter { l ->
+                listOfNotNull(l.name, l.phone, l.email, l.interestedIn, l.notes).any { it.lowercase().contains(lower) }
+            }
+            val taskHits = tasks.items.filter { t ->
+                listOfNotNull(t.title, t.description, t.relatedPolicyholderName, t.relatedLeadName, t.assigneeName).any { it.lowercase().contains(lower) }
+            }
+            if (policyHits.isEmpty() && leadHits.isEmpty() && taskHits.isEmpty()) {
+                item { AttentionRow(Attention("Nothing found", "No client, policy, lead or task matches \"$q\"", Icons.Outlined.Search, Tone.Neutral, null)) }
+            }
+            if (policyHits.isNotEmpty()) {
+                item { SectionLabel("Policies (${policyHits.size})") }
+                policyHits.take(5).forEach { p -> item(key = "p" + p.id) { PolicyCard(p) { nav.navigate(Routes.policy(p.id)) } } }
+                if (policyHits.size > 5) item { androidx.compose.material3.TextButton(onClick = { go(Section.Policies) }) { Text("See all in Policies") } }
+            }
+            if (leadHits.isNotEmpty()) {
+                item { SectionLabel("Leads (${leadHits.size})") }
+                leadHits.take(5).forEach { l -> item(key = "l" + l.id) { LeadCard(l, user.displayName) { nav.navigate(Routes.lead(l.id)) } } }
+            }
+            if (taskHits.isNotEmpty()) {
+                item { SectionLabel("Tasks (${taskHits.size})") }
+                taskHits.take(5).forEach { t -> item(key = "t" + t.id) { TaskCard(t, user, onOpen = { nav.navigate(Routes.task(t.id)) }, onToggle = { nav.navigate(Routes.task(t.id)) }) } }
+            }
+            return@LazyColumn
         }
 
         // Today: only what needs doing

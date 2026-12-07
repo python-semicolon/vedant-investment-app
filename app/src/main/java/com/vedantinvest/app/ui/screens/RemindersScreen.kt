@@ -62,6 +62,14 @@ import com.vedantinvest.app.ui.components.SectionCard
 import com.vedantinvest.app.ui.components.TextPromptDialog
 import com.vedantinvest.app.ui.components.Tone
 import com.vedantinvest.app.ui.components.WhatsAppButton
+import com.vedantinvest.app.ui.components.SearchField
+import com.vedantinvest.app.ui.components.DateField
+import com.vedantinvest.app.domain.parseDay
+import com.vedantinvest.app.domain.display
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
 import com.vedantinvest.app.domain.whatsappNumber
 import com.vedantinvest.app.ui.components.rememberRunner
 
@@ -77,25 +85,83 @@ fun RemindersScreen(nav: NavHostController, modifier: Modifier) {
     val tasks by app.tasks.collectAsStateWithLifecycle()
     val user by app.user.collectAsStateWithLifecycle()
     val today = today()
-    val expiring = remember(policies.items) { expiringPolicies(policies.items, today) }
-    val followUps = remember(leads.items) { collectFollowUps(leads.items, today, daysAhead = 7) }
-    val dueTasks = tasks.items.filter { task ->
-        task.status != "completed" && !task.archived && task.deadline != null && !com.vedantinvest.app.domain.isUpcomingRepeat(task) &&
-            (isTaskOverdue(task) || task.deadline.toLocalDate() <= today.plusDays(7)) &&
-            (task.assigneeId == user?.userId || task.participants.any { it.userId == user?.userId } || task.createdById == user?.userId)
-    }.sortedWith(taskOrder)
     var tab by rememberSaveable { mutableStateOf(0) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var fromDate by rememberSaveable { mutableStateOf("") }
+    var toDate by rememberSaveable { mutableStateOf("") }
+    var showDates by rememberSaveable { mutableStateOf(false) }
+    val q = query.trim().lowercase()
+    fun matches(vararg fields: String?) = q.isEmpty() || fields.any { it?.lowercase()?.contains(q) == true }
+
+    val allExpiring = remember(policies.items) { expiringPolicies(policies.items, today) }
+    // The website's Reminders search: client, policy, insurer, product, contact, reference, remark;
+    // and an expiry date range
+    val from = parseDay(fromDate)
+    val to = parseDay(toDate)
+    val expiring = allExpiring.filter { item ->
+        val p = item.policy
+        val expiry = parseDay(p.expiryDate)
+        matches(p.policyholderName, p.policyNumber, p.insuranceCompany, p.productType, com.vedantinvest.app.domain.displayProductType(p.productType), p.registrationNo, p.contactNo, p.emailId, p.referenceFromName, p.businessType, p.remark) &&
+            (from == null || (expiry != null && !expiry.isBefore(from))) &&
+            (to == null || (expiry != null && !expiry.isAfter(to)))
+    }
+    val followUps = remember(leads.items) { collectFollowUps(leads.items, today, daysAhead = 7) }
+        .filter { f -> matches(f.lead.name, f.lead.phone, f.lead.email, f.lead.interestedIn, f.lead.notes, f.lead.assignedTo?.name) }
+    val dueTasks = tasks.items.filter { task ->
+        task.status != "completed" && !task.archived && task.deadline != null &&
+            (isTaskOverdue(task) || task.deadline.toLocalDate() <= today.plusDays(7)) &&
+            (task.assigneeId == user?.userId || task.participants.any { it.userId == user?.userId } || task.createdById == user?.userId) &&
+            matches(task.title, task.description, task.assigneeName, task.relatedPolicyholderName, task.relatedLeadName)
+    }.sortedWith(taskOrder)
 
     Column(modifier.fillMaxSize()) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SearchField(
+                query, { query = it },
+                when (tab) {
+                    0 -> "Search name, policy no., phone, vehicle"
+                    1 -> "Search leads"
+                    else -> "Search tasks"
+                },
+            )
+            if (tab == 0) {
+                val datesSet = from != null || to != null
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = datesSet,
+                        onClick = { showDates = !showDates },
+                        leadingIcon = { Icon(Icons.Outlined.CalendarMonth, null) },
+                        label = {
+                            Text(
+                                if (!datesSet) "Expiry dates"
+                                else "Expiry ${from?.display() ?: "…"} – ${to?.display() ?: "…"}",
+                            )
+                        },
+                    )
+                    if (datesSet || q.isNotEmpty()) {
+                        TextButton(onClick = { fromDate = ""; toDate = ""; query = ""; showDates = false }) { Text("Clear") }
+                    }
+                }
+                if (showDates) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DateField("From", fromDate, { fromDate = it }, modifier = Modifier.weight(1f))
+                        DateField("To", toDate, { toDate = it }, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
         TabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Renewals ${expiring.size}") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Follow-ups ${followUps.size}") })
             Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Tasks ${dueTasks.size}") })
         }
         when (tab) {
-            0 -> RenewalList(expiring, policies.items, policies.loading, policies.error, nav)
+            0 -> RenewalList(expiring, policies.items, policies.loading, policies.error, nav, filtered = q.isNotEmpty() || from != null || to != null)
             1 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (followUps.isEmpty()) item { EmptyState("No follow-ups due", "Leads with a follow-up overdue, today or in the next week show here.", Icons.Outlined.CalendarMonth) }
+                if (followUps.isEmpty()) item {
+                    if (q.isNotEmpty()) EmptyState("No matches", "No follow-ups match \"$query\".", Icons.Outlined.CalendarMonth)
+                    else EmptyState("No follow-ups due", "Leads with a follow-up overdue, today or in the next week show here.", Icons.Outlined.CalendarMonth)
+                }
                 items(followUps, key = { it.lead.id }) { f -> LeadCard(f.lead, user?.displayName) { nav.navigate(Routes.lead(f.lead.id)) } }
             }
             else -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -108,7 +174,7 @@ fun RemindersScreen(nav: NavHostController, modifier: Modifier) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun RenewalList(expiring: List<ExpiringPolicy>, all: List<Policy>, loading: Boolean, error: String?, nav: NavHostController) {
+private fun RenewalList(expiring: List<ExpiringPolicy>, all: List<Policy>, loading: Boolean, error: String?, nav: NavHostController, filtered: Boolean) {
     val app = LocalAppState.current
     val user by app.user.collectAsStateWithLifecycle()
     val runner = rememberRunner()
@@ -119,6 +185,7 @@ private fun RenewalList(expiring: List<ExpiringPolicy>, all: List<Policy>, loadi
         item { ErrorText(error) }
         when {
             loading -> item { Loading() }
+            expiring.isEmpty() && filtered -> item { EmptyState("No matches", "No renewals match your search or dates. Tap Clear to see them all.", Icons.Outlined.NotificationsNone) }
             expiring.isEmpty() -> item { EmptyState("No renewals due", "Policies show here from 30 days before expiry until 10 days after.", Icons.Outlined.NotificationsNone) }
             else -> items(expiring, key = { it.policy.id }) { item ->
                 val policy = item.policy
@@ -127,7 +194,7 @@ private fun RenewalList(expiring: List<ExpiringPolicy>, all: List<Policy>, loadi
                         Column(Modifier.weight(1f)) {
                             Text(policy.policyholderName, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                listOf(policy.productType, policy.insuranceCompany, policy.registrationNo).filter { it.isNotBlank() }.joinToString(" · "),
+                                listOf(com.vedantinvest.app.domain.displayProductType(policy.productType), policy.insuranceCompany, policy.registrationNo).filter { it.isNotBlank() }.joinToString(" · "),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium,
                             )

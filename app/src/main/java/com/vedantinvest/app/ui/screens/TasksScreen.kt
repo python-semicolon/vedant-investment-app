@@ -49,6 +49,14 @@ import com.vedantinvest.app.domain.isTaskObserver
 import com.vedantinvest.app.domain.isTaskOverdue
 import com.vedantinvest.app.domain.isTaskParticipant
 import com.vedantinvest.app.domain.isUpcomingRepeat
+import com.vedantinvest.app.domain.TaskSort
+import com.vedantinvest.app.domain.taskComparator
+import com.vedantinvest.app.domain.TeamStats
+import com.vedantinvest.app.domain.teamStats
+import com.vedantinvest.app.ui.components.color
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.remember
@@ -67,9 +75,10 @@ import com.vedantinvest.app.ui.components.SectionCard
 import com.vedantinvest.app.ui.components.Tone
 import com.vedantinvest.app.ui.components.rememberRunner
 
-private enum class TaskView(val label: String, val more: Boolean = false) {
+private enum class TaskView(val label: String, val more: Boolean = false, val adminOnly: Boolean = false) {
     Mine("My tasks"), Created("I created"), All("All open"), Done("Done"),
     Following("Following", more = true), Upcoming("Upcoming repeats", more = true), Archived("Archived", more = true),
+    Team("Team performance", more = true, adminOnly = true),
 }
 
 /**
@@ -87,11 +96,16 @@ fun TasksScreen(nav: NavHostController, modifier: Modifier) {
 private fun TaskList(nav: NavHostController) {
     val app = LocalAppState.current
     val user by app.user.collectAsStateWithLifecycle()
-    val state by app.tasks.collectAsStateWithLifecycle()
+    val visible by app.tasks.collectAsStateWithLifecycle()
+    val all by app.allTasks.collectAsStateWithLifecycle()
+    val members by app.members.collectAsStateWithLifecycle()
     var view by rememberSaveable { mutableStateOf(TaskView.Mine) }
+    var sort by rememberSaveable { mutableStateOf(TaskSort.DeadlineSoonest) }
     var query by rememberSaveable { mutableStateOf("") }
     val me = user?.userId
     val runner = rememberRunner()
+    // Repeats more than 3 days away are only in the full list, under "Upcoming repeats"
+    val state = if (view == TaskView.Upcoming) all else visible
 
     val shown = state.items.filter { task ->
         val matchesView = when (view) {
@@ -102,13 +116,12 @@ private fun TaskList(nav: NavHostController) {
             TaskView.Done -> !task.archived && task.status == "completed"
             TaskView.Archived -> task.archived
             TaskView.Upcoming -> isUpcomingRepeat(task)
+            TaskView.Team -> false // Shows people, not tasks
         }
-        // Repeats more than 3 days away wait under "Upcoming repeats"
-        val waiting = view != TaskView.Upcoming && isUpcomingRepeat(task)
         val q = query.trim().lowercase()
-        matchesView && !waiting && (q.isEmpty() || listOfNotNull(task.title, task.description, task.assigneeName, task.relatedPolicyholderName, task.relatedLeadName)
+        matchesView && (q.isEmpty() || listOfNotNull(task.title, task.description, task.assigneeName, task.relatedPolicyholderName, task.relatedLeadName)
             .any { it.lowercase().contains(q) })
-    }.sortedWith(taskOrder)
+    }.sortedWith(taskComparator(sort))
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -125,11 +138,44 @@ private fun TaskList(nav: NavHostController) {
                             label = { Text(if (view.more) view.label else "More ▾") },
                         )
                         DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                            TaskView.entries.filter { it.more }.forEach { v ->
+                            TaskView.entries.filter { it.more && (!it.adminOnly || user?.isAdmin == true) }.forEach { v ->
                                 DropdownMenuItem(text = { Text(v.label) }, onClick = { view = v; more = false })
                             }
                         }
                     }
+                }
+            }
+            if (view == TaskView.Team) {
+                val stats = teamStats(visible.items, members)
+                item {
+                    Text(
+                        "Each person's tasks: open, overdue, done this month, done after the deadline, and how long quotations took to close.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(stats, key = { it.userId }) { s -> TeamRow(s) }
+                return@LazyColumn
+            }
+            item {
+                // Sort sits apart from the filters: it reorders the list, it hides nothing
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${shown.size} ${if (shown.size == 1) "task" else "tasks"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SortButton(sort) { sort = it }
+                }
+            }
+            if (view == TaskView.Upcoming) {
+                item {
+                    Text(
+                        "Repeating tasks wait here until 3 days before their date, then show in your normal list.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             item { ErrorText(state.error) }
@@ -163,6 +209,64 @@ private fun TaskList(nav: NavHostController) {
             text = { Text("New task") },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
+    }
+}
+
+/** One person in Team performance: big numbers that read at a glance */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun TeamRow(s: TeamStats) {
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(s.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("${s.total} ${if (s.total == 1) "task" else "tasks"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Stat("Open", s.open.toString(), Modifier.weight(1f))
+            Stat("Overdue", s.overdue.toString(), Modifier.weight(1f), if (s.overdue > 0) Tone.Danger else null)
+            Stat("Done", s.completed.toString(), Modifier.weight(1f), Tone.Success)
+            Stat("This month", s.completedThisMonth.toString(), Modifier.weight(1f))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (s.completedLate > 0) Badge("${s.completedLate} done late", Tone.Warning)
+            if (s.quotes > 0) Badge("${s.quotes} quotes · avg ${formatDays(s.avgQuoteToCloseDays)} to close", Tone.Info)
+        }
+    }
+}
+
+@Composable
+private fun Stat(label: String, value: String, modifier: Modifier = Modifier, tone: Tone? = null) {
+    val valueColor = if (tone != null) tone.color() else MaterialTheme.colorScheme.onSurface
+    Column(modifier) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, color = valueColor)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** "Sort: Deadline" button with the website's sort options */
+@Composable
+private fun SortButton(sort: TaskSort, onChange: (TaskSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) {
+            Icon(Icons.AutoMirrored.Outlined.Sort, null)
+            Text("  " + sort.label.substringBefore(':'), maxLines = 1)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text(
+                "Sort tasks by",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            TaskSort.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    leadingIcon = { RadioButton(selected = option == sort, onClick = null) },
+                    onClick = { onChange(option); open = false },
+                )
+            }
+        }
     }
 }
 

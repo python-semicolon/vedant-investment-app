@@ -24,7 +24,6 @@ import com.vedantinvest.app.data.LeadInput
 import com.vedantinvest.app.data.LeadRepository
 import com.vedantinvest.app.data.StaffRef
 import com.vedantinvest.app.domain.LEAD_STAGES
-import com.vedantinvest.app.domain.PRODUCT_TYPES
 import com.vedantinvest.app.domain.isValidEmail
 import com.vedantinvest.app.domain.isValidPhone
 import com.vedantinvest.app.domain.iso
@@ -103,7 +102,7 @@ fun LeadFormScreen(id: String?, onBack: () -> Unit, modifier: Modifier) {
                 Field("Name *", name, { name = it; errors = errors - "name" }, error = errors["name"])
                 Field("Phone", phone, { phone = it; errors = errors - "phone" }, keyboardType = KeyboardType.Phone, error = errors["phone"])
                 Field("Email", email, { email = it; errors = errors - "email" }, keyboardType = KeyboardType.Email, error = errors["email"])
-                ChoiceField("Interested in", interestedIn, simpleOptions(PRODUCT_TYPES), { interestedIn = it }, allowCustom = true)
+                ChoiceField("Interested in", interestedIn, com.vedantinvest.app.domain.PRODUCT_TYPE_OPTIONS, { interestedIn = it }, allowCustom = true)
                 Field("Expected premium (₹)", premium, { premium = it.filter { c -> c.isDigit() || c == '.' } }, keyboardType = KeyboardType.Decimal)
                 ChoiceField("Lead source", source, simpleOptions(leadSourceOptions(policies.items.map { it.leadSource } + leads.items.map { it.leadSource })), { source = it }, allowCustom = true)
                 ChoiceField("Assigned to", assigneeId, listOf("" to "Nobody") + members.map { it.userId to it.displayName }, { assigneeId = it })
