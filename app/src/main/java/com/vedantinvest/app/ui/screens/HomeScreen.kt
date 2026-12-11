@@ -34,6 +34,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.vedantinvest.app.ui.components.open
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -77,6 +80,9 @@ fun HomeScreen(nav: NavHostController, user: AppUser, go: (Section) -> Unit, mod
     val leads by app.leads.collectAsStateWithLifecycle()
     val tasks by app.tasks.collectAsStateWithLifecycle()
     val today = today()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var update by remember { mutableStateOf<com.vedantinvest.app.data.AppUpdate?>(null) }
+    LaunchedEffect(Unit) { update = com.vedantinvest.app.data.UpdateCheck.check() }
 
     val renewals = remember(policies.items) { expiringPolicies(policies.items, today) }
     val followUps = remember(leads.items) { collectFollowUps(leads.items, today) }
@@ -98,6 +104,19 @@ fun HomeScreen(nav: NavHostController, user: AppUser, go: (Section) -> Unit, mod
         item {
             Text("$greeting, ${user.displayName.substringBefore(' ')}", style = MaterialTheme.typography.headlineSmall)
             Text(today.display(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // A newer version on GitHub: one tap downloads it, then it installs over this one
+        update?.let { found ->
+            item {
+                AttentionRow(
+                    Attention(
+                        "New version ${found.version} is ready",
+                        "Tap to download, then open the file to update. Your data stays.",
+                        Icons.Outlined.SystemUpdate,
+                        Tone.Brand,
+                    ) { context.open(found.downloadUrl) },
+                )
+            }
         }
         // One search for everything: clients and policies, leads and tasks
         item { SearchField(query, { query = it }, "Search clients, policies, leads, tasks") }

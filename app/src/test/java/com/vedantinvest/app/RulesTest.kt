@@ -155,4 +155,11 @@ class RulesTest {
         assertEquals(false, com.vedantinvest.app.domain.isUpcomingRepeat(repeatTask(day(5)), today))
         assertEquals(false, com.vedantinvest.app.domain.isUpcomingRepeat(repeatTask(day(9), status = "completed"), today))
     }
+
+    @Test fun spotsNewerAppVersions() {
+        assertTrue(com.vedantinvest.app.data.UpdateCheck.isNewer("v1.1.1", "1.1.0"))
+        assertTrue(com.vedantinvest.app.data.UpdateCheck.isNewer("1.10.0", "1.9.2"))
+        assertEquals(false, com.vedantinvest.app.data.UpdateCheck.isNewer("v1.1.0", "1.1.0"))
+        assertEquals(false, com.vedantinvest.app.data.UpdateCheck.isNewer("1.0.2", "1.1.0"))
+    }
 }

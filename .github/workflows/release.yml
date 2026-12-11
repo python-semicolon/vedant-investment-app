@@ -104,3 +104,5 @@ jobs:
             Android app for Vedant Invest & Insure, version ${{ steps.version.outputs.name }}.
 
             Download **vedant-invest-insure.apk** below, open it on the phone and allow installing from this source when asked. It installs over the version already on the phone; your data stays. Android 9 or newer.
+
+            **If the phone says "App not installed":** the copy on the phone is from before December 2026 (versions 1.0.0 or 1.0.1). Uninstall it once (long-press the app icon → Uninstall), then open this file again. From then on, new versions install over the old one, and the app shows a "New version is ready" message on Home when there's an update.
