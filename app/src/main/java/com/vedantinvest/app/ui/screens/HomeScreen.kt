@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.outlined.Handshake
 import com.vedantinvest.app.ui.components.open
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.runtime.LaunchedEffect
@@ -91,6 +92,8 @@ fun HomeScreen(nav: NavHostController, user: AppUser, go: (Section) -> Unit, mod
             (task.assigneeId == user.userId || task.participants.any { it.userId == user.userId }) &&
             task.deadline != null && (isTaskOverdue(task) || !task.deadline.toLocalDate().isAfter(today))
     }
+    val (clientRows, _) = rememberClientRows()
+    val dueClientCount = com.vedantinvest.app.domain.dueClients(clientRows).size
     val unread = tasks.items.sumOf { unreadMessageCount(it, user.userId) }
     val greeting = when (LocalTime.now().hour) {
         in 0..11 -> "Good morning"
@@ -158,6 +161,9 @@ fun HomeScreen(nav: NavHostController, user: AppUser, go: (Section) -> Unit, mod
             },
             myTasksDue.takeIf { it > 0 }?.let {
                 Attention("$it ${if (it == 1) "task" else "tasks"} due", "Due today or overdue", Icons.Outlined.TaskAlt, Tone.Danger) { go(Section.Tasks) }
+            },
+            dueClientCount.takeIf { it > 0 }?.let {
+                Attention("$it ${if (it == 1) "client" else "clients"} to call", "Regular check-in, 3 times a quarter", Icons.Outlined.Handshake, Tone.Success) { go(Section.StayInTouch) }
             },
             followUps.size.takeIf { it > 0 }?.let {
                 Attention("$it lead ${if (it == 1) "follow-up" else "follow-ups"}", "Customers to call back today", Icons.Outlined.CalendarMonth, Tone.Accent) { go(Section.Reminders) }

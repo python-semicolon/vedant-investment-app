@@ -105,6 +105,9 @@ fun DocumentSnapshot.toTask(): Task {
         recurrenceIndex = d["recurrenceIndex"].asNumberOrNull()?.toInt(),
         recurrenceCount = d["recurrenceCount"].asNumberOrNull()?.toInt(),
         recurrenceLabel = d["recurrenceLabel"] as? String,
+        relatedClientFolderId = (d["relatedClientFolderId"] as? String)?.takeIf { it.isNotBlank() },
+        relatedClientFolderName = d["relatedClientFolderName"] as? String,
+        crossSellProduct = (d["crossSellProduct"] as? String)?.takeIf { it.isNotBlank() },
     )
 }
 
@@ -171,5 +174,17 @@ fun DocumentSnapshot.toInteraction(): Interaction {
         date = d["date"].asText(),
         by = staffRef(d["by"]) ?: StaffRef("", ""),
         createdAt = d["createdAt"].asDate() ?: Date(),
+    )
+}
+
+fun DocumentSnapshot.toClientContact(): ClientContact {
+    val d = data.orEmpty()
+    return ClientContact(
+        id = id,
+        name = d["name"].asText(),
+        contactDates = d["contactDates"].asStringList(),
+        nextFollowUpDate = (d["nextFollowUpDate"] as? String)?.takeIf { it.isNotBlank() },
+        lastInteractionAt = d["lastInteractionAt"].asDate(),
+        lastInteractionSummary = (d["lastInteractionSummary"] as? String)?.takeIf { it.isNotBlank() },
     )
 }

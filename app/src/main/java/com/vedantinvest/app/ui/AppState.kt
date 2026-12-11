@@ -53,6 +53,8 @@ class AppState : ViewModel() {
     val allTasks = MutableStateFlow(Live<Task>())
     val folders = MutableStateFlow(Live<ClientFolder>())
     val lapsed = MutableStateFlow(Live<LapsedPolicy>())
+    /** Stay in Touch records, one per client that has been contacted */
+    val clientContacts = MutableStateFlow(Live<com.vedantinvest.app.data.ClientContact>())
     val members = MutableStateFlow<List<AppUser>>(emptyList())
 
     private val jobs = mutableListOf<Job>()
@@ -90,6 +92,7 @@ class AppState : ViewModel() {
         }
         follow(FolderRepository.listen(), folders, "client folders")
         follow(PolicyRepository.listenLapsed(), lapsed, "lapsed policies")
+        follow(com.vedantinvest.app.data.ClientContactRepository.listen(), clientContacts, "client contacts")
         jobs += viewModelScope.launch { members.value = runCatching { UserRepository.activeUsers() }.getOrDefault(emptyList()) }
     }
 
@@ -104,6 +107,7 @@ class AppState : ViewModel() {
         allTasks.value = Live()
         folders.value = Live()
         lapsed.value = Live()
+        clientContacts.value = Live()
         members.value = emptyList()
     }
 

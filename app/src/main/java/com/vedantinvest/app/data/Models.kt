@@ -200,6 +200,10 @@ data class Task(
     val recurrenceIndex: Int? = null,
     val recurrenceCount: Int? = null,
     val recurrenceLabel: String? = null,
+    // A cross-sell pitch of a product to a client folder (Client Folders)
+    val relatedClientFolderId: String? = null,
+    val relatedClientFolderName: String? = null,
+    val crossSellProduct: String? = null, // Canonical code, e.g. MARINE
 )
 
 data class TaskAttachment(
@@ -256,4 +260,17 @@ data class Interaction(
     val date: String, // yyyy-MM-dd
     val by: StaffRef,
     val createdAt: Date,
+)
+
+/**
+ * Staying in touch with an existing client (Stay in Touch): clientContacts/{clientKey}, with
+ * their calls and notes in clientContacts/{clientKey}/interactions. Same record as the website.
+ */
+data class ClientContact(
+    val id: String, // The client key
+    val name: String,
+    val contactDates: List<String>, // yyyy-MM-dd of every call, message or meeting (not notes)
+    val nextFollowUpDate: String?, // A reminder set by hand; otherwise worked out from the last contact
+    val lastInteractionAt: Date?,
+    val lastInteractionSummary: String?,
 )

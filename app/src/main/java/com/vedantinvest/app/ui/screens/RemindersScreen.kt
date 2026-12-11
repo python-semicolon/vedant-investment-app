@@ -150,10 +150,16 @@ fun RemindersScreen(nav: NavHostController, modifier: Modifier) {
                 }
             }
         }
-        TabRow(selectedTabIndex = tab) {
+        // Existing clients due their regular check-in call (Stay in Touch)
+        val (clientRows, _) = rememberClientRows()
+        val dueClients = com.vedantinvest.app.domain.dueClients(clientRows).filter { row ->
+            q.isEmpty() || row.client.name.lowercase().contains(q.lowercase())
+        }
+        androidx.compose.material3.ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Renewals ${expiring.size}") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Follow-ups ${followUps.size}") })
             Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Tasks ${dueTasks.size}") })
+            Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Clients to call ${dueClients.size}") })
         }
         when (tab) {
             0 -> RenewalList(expiring, policies.items, policies.loading, policies.error, nav, filtered = q.isNotEmpty() || from != null || to != null)
@@ -163,6 +169,24 @@ fun RemindersScreen(nav: NavHostController, modifier: Modifier) {
                     else EmptyState("No follow-ups due", "Leads with a follow-up overdue, today or in the next week show here.", Icons.Outlined.CalendarMonth)
                 }
                 items(followUps, key = { it.lead.id }) { f -> LeadCard(f.lead, user?.displayName) { nav.navigate(Routes.lead(f.lead.id)) } }
+            }
+            3 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (dueClients.isEmpty()) item {
+                    EmptyState("No clients due a call", "Clients show here when their regular check-in (3 a quarter) is due.", Icons.Outlined.CalendarMonth)
+                }
+                items(dueClients, key = { it.client.key }) { row ->
+                    com.vedantinvest.app.ui.components.SectionCard(onClick = { nav.navigate(Routes.client(row.client.key)) }) {
+                        Text(row.client.name, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            NextContactBadge(row.state.status, row.state.nextDue)
+                            QuarterBadge(row.state.thisQuarter)
+                        }
+                        com.vedantinvest.app.ui.components.ContactButtons(
+                            row.client.phone, row.client.email,
+                            com.vedantinvest.app.domain.checkInMessage(row.client.name, user?.displayName), "Checking in",
+                        )
+                    }
+                }
             }
             else -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (dueTasks.isEmpty()) item { EmptyState("No tasks due", "Your tasks that are overdue or due in the next week show here.", Icons.Outlined.TaskAlt) }

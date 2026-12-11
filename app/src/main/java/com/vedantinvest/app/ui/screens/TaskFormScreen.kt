@@ -58,7 +58,15 @@ import com.vedantinvest.app.ui.components.rememberRunner
 /** A new task, optionally for a policy or a CRM lead (a follow-up) */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun TaskFormScreen(policyId: String?, leadId: String?, onDone: (String) -> Unit, onBack: () -> Unit, modifier: Modifier) {
+fun TaskFormScreen(
+    policyId: String?,
+    leadId: String?,
+    onDone: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier,
+    folderId: String? = null,
+    crossSellProduct: String? = null,
+) {
     val app = LocalAppState.current
     val user by app.user.collectAsStateWithLifecycle()
     val members by app.members.collectAsStateWithLifecycle()
@@ -97,9 +105,22 @@ fun TaskFormScreen(policyId: String?, leadId: String?, onDone: (String) -> Unit,
     val repeatCount = if (repeats && repeatError == null) recurrenceDates(rule).size else 0
 
     // A follow-up task for a lead starts with its details and its follow-up date
-    LaunchedEffect(lead?.id, policy?.id) {
+    // A cross-sell pitch: a product for a client folder (Client Folders)
+    val folders by app.folders.collectAsStateWithLifecycle()
+    val lapsed by app.lapsed.collectAsStateWithLifecycle()
+    val pitchFolder = folderId?.let { id -> folders.items.firstOrNull { it.id == id } }
+
+    LaunchedEffect(lead?.id, policy?.id, pitchFolder?.id) {
         if (prefilled) return@LaunchedEffect
-        if (lead != null) {
+        if (pitchFolder != null && crossSellProduct != null) {
+            val members = policies.items.filter { it.id in pitchFolder.policyIds } + lapsed.items.filter { it.id in pitchFolder.policyIds }
+            val owned = com.vedantinvest.app.domain.crossSellProfile(members, lapsed.items.map { it.id }.toSet()).owned
+            val (phone, email) = com.vedantinvest.app.domain.folderContact(members)
+            val (draftTitle, draftDescription) = com.vedantinvest.app.domain.crossSellTaskDraft(pitchFolder.name, crossSellProduct, owned, phone, email)
+            title = draftTitle
+            description = draftDescription
+            prefilled = true
+        } else if (lead != null) {
             title = "Follow up with ${lead.name}"
             description = listOfNotNull(
                 "Lead${lead.interestedIn?.let { " interested in $it" }.orEmpty()}",
@@ -121,6 +142,12 @@ fun TaskFormScreen(policyId: String?, leadId: String?, onDone: (String) -> Unit,
         ) {
             if (policy != null) Text("For ${policy.policyholderName}'s policy ${policy.policyNumber}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (lead != null) Text("Follow-up for lead ${lead.name}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (pitchFolder != null && crossSellProduct != null) {
+                Text(
+                    "Pitch ${com.vedantinvest.app.domain.displayProductType(crossSellProduct)} to ${pitchFolder.name}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             SectionCard {
                 Field("Title *", title, { title = it; titleError = null }, error = titleError)
                 Field("Description", description, { description = it }, singleLine = false, minLines = 3)
@@ -195,6 +222,9 @@ fun TaskFormScreen(policyId: String?, leadId: String?, onDone: (String) -> Unit,
                     priority = priority,
                     relatedPolicy = policy,
                     relatedLead = lead,
+                    relatedClientFolderId = pitchFolder?.id,
+                    relatedClientFolderName = pitchFolder?.name,
+                    crossSellProduct = crossSellProduct.takeIf { pitchFolder != null },
                 )
                 if (repeats) {
                     if (repeatError != null) {

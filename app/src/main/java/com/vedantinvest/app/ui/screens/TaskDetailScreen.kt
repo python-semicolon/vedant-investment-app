@@ -240,6 +240,14 @@ fun TaskDetailScreen(id: String, nav: NavHostController, modifier: Modifier) {
                         task.relatedLeadId?.let { lid ->
                             TextButton(onClick = { nav.navigate(Routes.lead(lid)) }) { Text("Lead: ${task.relatedLeadName.orEmpty()}") }
                         }
+                        task.relatedClientFolderId?.let { fid ->
+                            TextButton(onClick = { nav.navigate(Routes.folder(fid)) }) {
+                                Text(
+                                    "Cross-sell${task.crossSellProduct?.let { " " + com.vedantinvest.app.domain.displayProductType(it) }.orEmpty()}: " +
+                                        "open ${task.relatedClientFolderName.orEmpty()}'s folder",
+                                )
+                            }
+                        }
                     }
                 }
                 item { QuotationCard(task, canQuote, runner.busy) { date -> runner.run(if (date == null) "Quotation date cleared" else "Quotation time recorded") { TaskRepository.setQuoted(task, date, me) } } }

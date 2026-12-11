@@ -82,6 +82,7 @@ fun ClientFoldersScreen(nav: NavHostController, modifier: Modifier) {
     val runner = rememberRunner()
     var query by rememberSaveable { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
+    var crossSell by rememberSaveable { mutableStateOf(false) }
 
     val shown = folders.items.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
     val filed = folders.items.flatMap { it.policyIds }.toSet()
@@ -89,6 +90,16 @@ fun ClientFoldersScreen(nav: NavHostController, modifier: Modifier) {
 
     Box(modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.FilterChip(selected = !crossSell, onClick = { crossSell = false }, label = { Text("Folders") })
+                    androidx.compose.material3.FilterChip(selected = crossSell, onClick = { crossSell = true }, label = { Text("Cross-sell ideas") })
+                }
+            }
+            if (crossSell) {
+                crossSellList(nav, query, { query = it })
+                return@LazyColumn
+            }
             item { SearchField(query, { query = it }, "Search folders") }
             item { Text("${folders.items.size} folders · $unfiled policies not in a folder", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
             item { ErrorText(folders.error) }
@@ -212,6 +223,17 @@ fun ClientFolderScreen(id: String, nav: NavHostController, modifier: Modifier) {
                     Text("${policy.policyNumber} · lapsed ${policy.lapsedAt.displayDay()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            // Products the client doesn't have with us yet, to pitch as tasks
+            item {
+                FolderCrossSell(
+                    folderId = folder.id,
+                    members = active + lapsedHere,
+                    lapsedIds = lapsedHere.map { it.id }.toSet(),
+                    tasks = app.allTasks.collectAsStateWithLifecycle().value.items,
+                    onPitch = { product -> nav.navigate(Routes.newTask(folderId = folder.id, product = product)) },
+                    onOpenTask = { id -> nav.navigate(Routes.task(id)) },
+                )
+            }
             item {
                 SectionCard(title = "Documents", action = { TextButton(onClick = { upload.launch(arrayOf("*/*")) }) { Text("Upload") } }) {
                     if (folder.documents.isEmpty()) Text("KYC, GST certificates and other client documents go here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -288,5 +310,125 @@ fun ClientFolderScreen(id: String, nav: NavHostController, modifier: Modifier) {
                 dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
             )
         }
+    }
+}
+
+/** Inside a folder: products held, and the products to pitch (related ones first) with a Pitch button */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FolderCrossSell(
+    folderId: String,
+    members: List<com.vedantinvest.app.data.Policy>,
+    lapsedIds: Set<String>,
+    tasks: List<com.vedantinvest.app.data.Task>,
+    onPitch: (String) -> Unit,
+    onOpenTask: (String) -> Unit,
+) {
+    val profile = remember(members, lapsedIds) { com.vedantinvest.app.domain.crossSellProfile(members, lapsedIds) }
+    val open = remember(tasks, folderId) { com.vedantinvest.app.domain.openCrossSellTasks(tasks, folderId) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val suggested = profile.opportunities.filter { it.suggestedBy.isNotEmpty() || it.lapsed }
+    val shown = if (showAll || suggested.isEmpty()) profile.opportunities else suggested
+    SectionCard(title = "Cross-sell") {
+        Text(
+            "Has with us: ${profile.owned.joinToString(", ", transform = { com.vedantinvest.app.domain.displayProductType(it) }).ifEmpty { "nothing active" }}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        shown.forEach { o -> PitchRow(o, open[o.product], { onPitch(o.product) }, onOpenTask) }
+        if (suggested.isNotEmpty() && suggested.size < profile.opportunities.size) {
+            TextButton(onClick = { showAll = !showAll }) {
+                Text(if (showAll) "Show suggested only" else "Show all ${profile.opportunities.size} products they don't have")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PitchRow(
+    o: com.vedantinvest.app.domain.CrossSellOpportunity,
+    openTask: com.vedantinvest.app.data.Task?,
+    onPitch: () -> Unit,
+    onOpenTask: (String) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(com.vedantinvest.app.domain.displayProductType(o.product), style = MaterialTheme.typography.bodyLarge)
+            com.vedantinvest.app.domain.opportunityReason(o).takeIf { it.isNotEmpty() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (openTask != null) {
+            TextButton(onClick = { onOpenTask(openTask.id) }) { Text("Task open") }
+        } else if (o.suggestedBy.isNotEmpty()) {
+            androidx.compose.material3.Button(onClick = onPitch) { Text("Pitch") }
+        } else {
+            androidx.compose.material3.OutlinedButton(onClick = onPitch) { Text("Pitch") }
+        }
+    }
+}
+
+/** The Cross-sell list: every client's best pitches, or everyone without a chosen product */
+private fun androidx.compose.foundation.lazy.LazyListScope.crossSellList(nav: NavHostController, query: String, onQuery: (String) -> Unit) {
+    item { CrossSellList(nav, query, onQuery) }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun CrossSellList(nav: NavHostController, query: String, onQuery: (String) -> Unit) {
+    val app = LocalAppState.current
+    val folders by app.folders.collectAsStateWithLifecycle()
+    val policies by app.policies.collectAsStateWithLifecycle()
+    val lapsed by app.lapsed.collectAsStateWithLifecycle()
+    val tasks by app.allTasks.collectAsStateWithLifecycle()
+    var product by rememberSaveable { mutableStateOf("") } // "" = best pitches for each client
+    var limit by rememberSaveable { mutableStateOf(30) }
+    val lapsedIds = remember(lapsed.items) { lapsed.items.map { it.id }.toSet() }
+    val rows = remember(folders.items, policies.items, lapsed.items, tasks.items, product) {
+        folders.items.mapNotNull { folder ->
+            val members = policies.items.filter { it.id in folder.policyIds } + lapsed.items.filter { it.id in folder.policyIds }
+            if (members.isEmpty()) return@mapNotNull null
+            val profile = com.vedantinvest.app.domain.crossSellProfile(members, lapsedIds)
+            val pitches = if (product.isNotEmpty()) profile.opportunities.filter { it.product == product }
+            else profile.opportunities.filter { it.suggestedBy.isNotEmpty() || it.lapsed }.take(4)
+            if (pitches.isEmpty()) null else Triple(folder, profile, pitches)
+        }.sortedWith(
+            compareByDescending<Triple<com.vedantinvest.app.data.ClientFolder, com.vedantinvest.app.domain.CrossSellProfile, List<com.vedantinvest.app.domain.CrossSellOpportunity>>> { it.third.first().suggestedBy.size }
+                .thenByDescending { it.second.owned.size }
+                .thenBy { it.first.name },
+        )
+    }
+    val shown = rows.filter { query.isBlank() || it.first.name.contains(query.trim(), ignoreCase = true) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            "Products each client doesn't have with us yet. Pitch creates a task for it.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SearchField(query, onQuery, "Search clients")
+        com.vedantinvest.app.ui.components.ChoiceField(
+            "Show",
+            product,
+            listOf("" to "Best pitches for each client") +
+                com.vedantinvest.app.domain.CROSS_SELL_PRODUCTS.map { it to "Clients without ${com.vedantinvest.app.domain.displayProductType(it)}" },
+            { product = it; limit = 30 },
+        )
+        Text("${shown.size} ${if (shown.size == 1) "client" else "clients"}", style = MaterialTheme.typography.bodySmall)
+        if (folders.items.isEmpty()) Text("File policies into client folders first; their cross-sell ideas show here.")
+        shown.take(limit).forEach { (folder, profile, pitches) ->
+            val open = com.vedantinvest.app.domain.openCrossSellTasks(tasks.items, folder.id)
+            SectionCard {
+                TextButton(onClick = { nav.navigate(Routes.folder(folder.id)) }) { Text(folder.name, style = MaterialTheme.typography.titleMedium) }
+                Text(
+                    "Has: ${profile.owned.joinToString(", ", transform = { com.vedantinvest.app.domain.displayProductType(it) }).ifEmpty { "nothing active" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                pitches.forEach { o ->
+                    PitchRow(o, open[o.product], { nav.navigate(Routes.newTask(folderId = folder.id, product = o.product)) }) { id -> nav.navigate(Routes.task(id)) }
+                }
+            }
+        }
+        if (shown.size > limit) TextButton(onClick = { limit += 30 }) { Text("Show more (${shown.size - limit} left)") }
     }
 }

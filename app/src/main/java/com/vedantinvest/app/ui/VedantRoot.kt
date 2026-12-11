@@ -68,6 +68,7 @@ import com.vedantinvest.app.ui.screens.DashboardScreen
 import com.vedantinvest.app.ui.screens.HomeScreen
 import com.vedantinvest.app.ui.components.ConfirmDialog
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -108,6 +109,7 @@ enum class Section(
     Tasks("tasks", "Tasks", Icons.Outlined.TaskAlt, "Work to do and chat"),
     Reminders("reminders", "Reminders", Icons.Outlined.NotificationsActive, "Renewals due, follow-ups"),
     Leads("leads", "Leads", Icons.Outlined.TrackChanges, "New customers"),
+    StayInTouch("touch", "Stay in Touch", Icons.Outlined.Handshake, "Call clients 3 times a quarter"),
     ClientFolders("folders", "Client Folders", Icons.Outlined.FolderShared, "Each client's policies"),
     Claims("claims", "Claims", Icons.Outlined.HealthAndSafety, "Claims in progress, settled"),
     Commission("commission", "Commission", Icons.Outlined.AccountBalanceWallet, "Fill in commission"),
@@ -225,7 +227,7 @@ private fun MainShell(user: AppUser, state: AppState, snackbar: SnackbarHostStat
 }
 
 private const val CREATE_POLICY_ROUTE = "policy/create?renew={renew}&lead={lead}"
-private const val NEW_TASK_ROUTE = "task/new?policy={policy}&lead={lead}"
+private const val NEW_TASK_ROUTE = "task/new?policy={policy}&lead={lead}&folder={folder}&product={product}"
 
 /** Every screen and how to reach it */
 object Routes {
@@ -237,8 +239,10 @@ object Routes {
     const val NEW_LEAD = "lead/new"
     fun editLead(id: String) = "lead/edit/$id"
     fun task(id: String) = "task/view/$id"
-    fun newTask(policyId: String? = null, leadId: String? = null) =
-        "task/new?policy=${policyId.orEmpty()}&lead=${leadId.orEmpty()}"
+    fun newTask(policyId: String? = null, leadId: String? = null, folderId: String? = null, product: String? = null) =
+        "task/new?policy=${policyId.orEmpty()}&lead=${leadId.orEmpty()}&folder=${folderId.orEmpty()}&product=${android.net.Uri.encode(product.orEmpty())}"
+    const val STAY_IN_TOUCH = "touch"
+    fun client(key: String) = "client/$key"
     fun folder(id: String) = "folder/$id"
 }
 
@@ -294,11 +298,15 @@ private fun AppNavHost(nav: NavHostController, user: AppUser, padding: PaddingVa
             arguments = listOf(
                 navArgument("policy") { type = NavType.StringType; defaultValue = "" },
                 navArgument("lead") { type = NavType.StringType; defaultValue = "" },
+                navArgument("folder") { type = NavType.StringType; defaultValue = "" },
+                navArgument("product") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { entry ->
             TaskFormScreen(
                 policyId = entry.arguments?.getString("policy").orEmpty().ifBlank { null },
                 leadId = entry.arguments?.getString("lead").orEmpty().ifBlank { null },
+                folderId = entry.arguments?.getString("folder").orEmpty().ifBlank { null },
+                crossSellProduct = entry.arguments?.getString("product").orEmpty().ifBlank { null },
                 onDone = { id -> nav.navigate(Routes.task(id)) { popUpTo(NEW_TASK_ROUTE) { inclusive = true } } },
                 onBack = back,
                 modifier = inner,
@@ -306,6 +314,8 @@ private fun AppNavHost(nav: NavHostController, user: AppUser, padding: PaddingVa
         }
         composable("task/view/{id}") { entry -> TaskDetailScreen(entry.arguments?.getString("id").orEmpty(), nav, inner) }
         composable(Section.Reminders.route) { RemindersScreen(nav, inner) }
+        composable(Section.StayInTouch.route) { com.vedantinvest.app.ui.screens.StayInTouchScreen(nav, inner) }
+        composable("client/{key}") { entry -> com.vedantinvest.app.ui.screens.ClientContactScreen(entry.arguments?.getString("key").orEmpty(), nav, inner) }
         composable(Section.ClientFolders.route) { ClientFoldersScreen(nav, inner) }
         composable("folder/{id}") { entry -> ClientFolderScreen(entry.arguments?.getString("id").orEmpty(), nav, inner) }
         composable(Section.Claims.route) { ClaimsScreen(nav, inner) }

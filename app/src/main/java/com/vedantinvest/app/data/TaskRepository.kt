@@ -29,6 +29,10 @@ data class NewTask(
     val priority: String,
     val relatedPolicy: Policy? = null,
     val relatedLead: Lead? = null,
+    // A cross-sell pitch to a client folder
+    val relatedClientFolderId: String? = null,
+    val relatedClientFolderName: String? = null,
+    val crossSellProduct: String? = null,
 )
 
 /**
@@ -134,6 +138,9 @@ object TaskRepository {
             "relatedPolicyNumber" to input.relatedPolicy?.policyNumber?.takeIf { it.isNotBlank() },
             "relatedLeadId" to input.relatedLead?.id,
             "relatedLeadName" to input.relatedLead?.name?.takeIf { it.isNotBlank() },
+            "relatedClientFolderId" to input.relatedClientFolderId,
+            "relatedClientFolderName" to input.relatedClientFolderName?.takeIf { it.isNotBlank() },
+            "crossSellProduct" to input.crossSellProduct,
         )
         return data.withoutNulls()
     }

@@ -119,7 +119,7 @@ private fun TaskList(nav: NavHostController) {
             TaskView.Team -> false // Shows people, not tasks
         }
         val q = query.trim().lowercase()
-        matchesView && (q.isEmpty() || listOfNotNull(task.title, task.description, task.assigneeName, task.relatedPolicyholderName, task.relatedLeadName)
+        matchesView && (q.isEmpty() || listOfNotNull(task.title, task.description, task.assigneeName, task.relatedPolicyholderName, task.relatedLeadName, task.relatedClientFolderName)
             .any { it.lowercase().contains(q) })
     }.sortedWith(taskComparator(sort))
 
@@ -309,6 +309,9 @@ fun TaskCard(task: Task, user: AppUser?, onOpen: () -> Unit, onToggle: () -> Uni
             if (unread > 0) Badge("$unread new ${if (unread == 1) "message" else "messages"}", Tone.Danger)
             task.relatedPolicyholderName?.let { Badge(it, Tone.Info) }
             task.relatedLeadName?.let { Badge("Lead: $it", Tone.Accent) }
+            task.relatedClientFolderName?.let {
+                Badge("Cross-sell${task.crossSellProduct?.let { p -> " " + com.vedantinvest.app.domain.displayProductType(p) }.orEmpty()}: $it", Tone.Info)
+            }
         }
     }
 }
