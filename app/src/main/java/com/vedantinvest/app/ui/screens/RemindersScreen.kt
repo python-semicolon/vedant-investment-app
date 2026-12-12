@@ -72,6 +72,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import com.vedantinvest.app.domain.whatsappNumber
 import com.vedantinvest.app.ui.components.rememberRunner
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import com.vedantinvest.app.domain.taskComparator
+import com.vedantinvest.app.domain.TaskSort
+import com.vedantinvest.app.domain.reminderComparator
+import com.vedantinvest.app.domain.ReminderSort
 
 /**
  * What needs doing: policies due for renewal (30 days before expiry to 10 days after),
@@ -90,6 +95,7 @@ fun RemindersScreen(nav: NavHostController, modifier: Modifier) {
     var fromDate by rememberSaveable { mutableStateOf("") }
     var toDate by rememberSaveable { mutableStateOf("") }
     var showDates by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf(ReminderSort.DeadlineSoonest) }
     val q = query.trim().lowercase()
     fun matches(vararg fields: String?) = q.isEmpty() || fields.any { it?.lowercase()?.contains(q) == true }
 
@@ -104,15 +110,24 @@ fun RemindersScreen(nav: NavHostController, modifier: Modifier) {
         matches(p.policyholderName, p.policyNumber, p.insuranceCompany, p.productType, com.vedantinvest.app.domain.displayProductType(p.productType), p.registrationNo, p.contactNo, p.emailId, p.referenceFromName, p.businessType, p.remark) &&
             (from == null || (expiry != null && !expiry.isBefore(from))) &&
             (to == null || (expiry != null && !expiry.isAfter(to)))
-    }
+    }.sortedWith(reminderComparator(sort, { parseDay(it.policy.expiryDate) }, { it.policy.policyholderName }, { it.policy.createdAt.time }))
     val followUps = remember(leads.items) { collectFollowUps(leads.items, today, daysAhead = 7) }
         .filter { f -> matches(f.lead.name, f.lead.phone, f.lead.email, f.lead.interestedIn, f.lead.notes, f.lead.assignedTo?.name) }
+        .sortedWith(reminderComparator(sort, { parseDay(it.date) }, { it.lead.name }, { it.lead.createdAt.time }))
     val dueTasks = tasks.items.filter { task ->
         task.status != "completed" && !task.archived && task.deadline != null &&
             (isTaskOverdue(task) || task.deadline.toLocalDate() <= today.plusDays(7)) &&
             (task.assigneeId == user?.userId || task.participants.any { it.userId == user?.userId } || task.createdById == user?.userId) &&
             matches(task.title, task.description, task.assigneeName, task.relatedPolicyholderName, task.relatedLeadName)
-    }.sortedWith(taskOrder)
+    }.sortedWith(
+        // The same orders as the Tasks screen; same-day deadlines keep their time and priority order
+        when (sort) {
+            ReminderSort.DeadlineSoonest -> taskComparator(TaskSort.DeadlineSoonest)
+            ReminderSort.DeadlineLatest -> taskComparator(TaskSort.DeadlineLatest)
+            ReminderSort.NameAZ -> compareBy<com.vedantinvest.app.data.Task> { it.title.trim().lowercase() }.then(taskComparator(TaskSort.DeadlineSoonest))
+            ReminderSort.Newest -> taskComparator(TaskSort.Newest)
+        },
+    )
 
     Column(modifier.fillMaxSize()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -154,6 +169,19 @@ fun RemindersScreen(nav: NavHostController, modifier: Modifier) {
         val (clientRows, _) = rememberClientRows()
         val dueClients = com.vedantinvest.app.domain.dueClients(clientRows).filter { row ->
             q.isEmpty() || row.client.name.lowercase().contains(q.lowercase())
+        }.sortedWith(
+            reminderComparator(sort, { parseDay(it.state.nextDue) }, { it.client.name }, { it.client.policies.maxOfOrNull { p -> p.createdAt.time } ?: 0L }),
+        )
+        // Sort sits apart from the search: it reorders the list, it hides nothing
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val count = when (tab) { 0 -> expiring.size; 1 -> followUps.size; 2 -> dueTasks.size; else -> dueClients.size }
+            Text(
+                "$count ${when (tab) { 0 -> "renewals"; 1 -> "follow-ups"; 2 -> "tasks"; else -> "clients" }}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f).padding(start = 8.dp),
+            )
+            ReminderSortButton(sort) { sort = it }
         }
         androidx.compose.material3.ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Renewals ${expiring.size}") })
@@ -334,6 +362,33 @@ private fun CandidateRow(policy: Policy, onClick: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/** "Sort: Deadline" button, as on the Tasks screen */
+@Composable
+private fun ReminderSortButton(sort: ReminderSort, onChange: (ReminderSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        TextButton(onClick = { open = true }) {
+            Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.Sort, null)
+            Text("  Sort: " + sort.label.substringBefore(':'), maxLines = 1)
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text(
+                "Sort reminders by",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            ReminderSort.entries.forEach { option ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(option.label) },
+                    leadingIcon = { androidx.compose.material3.RadioButton(selected = option == sort, onClick = null) },
+                    onClick = { onChange(option); open = false },
+                )
+            }
         }
     }
 }

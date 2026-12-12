@@ -148,3 +148,25 @@ fun describeHistory(action: String, text: String?): String = when (action) {
     "renamed" -> "renamed the task to \"${text.orEmpty()}\""
     else -> action
 }
+
+/**
+ * How the Reminders lists can be ordered, like Tasks. The deadline is each list's own date:
+ * a renewal's expiry, a lead's follow-up, a task's deadline, a client's next call.
+ */
+enum class ReminderSort(val label: String) {
+    DeadlineSoonest("Deadline: soonest first"),
+    DeadlineLatest("Deadline: latest first"),
+    NameAZ("Name: A to Z"),
+    Newest("Newest added"),
+}
+
+/** Orders any reminder list; items without a date go last when sorting by deadline */
+fun <T> reminderComparator(sort: ReminderSort, deadline: (T) -> LocalDate?, name: (T) -> String, added: (T) -> Long): Comparator<T> {
+    val byName = compareBy<T> { name(it).trim().lowercase() }
+    return when (sort) {
+        ReminderSort.DeadlineSoonest -> compareBy<T> { deadline(it) == null }.thenBy { deadline(it) ?: LocalDate.MAX }.then(byName)
+        ReminderSort.DeadlineLatest -> compareBy<T> { deadline(it) == null }.thenByDescending { deadline(it) ?: LocalDate.MIN }.then(byName)
+        ReminderSort.NameAZ -> byName.thenBy { deadline(it) ?: LocalDate.MAX }
+        ReminderSort.Newest -> compareByDescending<T> { added(it) }.then(byName)
+    }
+}
